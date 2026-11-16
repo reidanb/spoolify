@@ -159,6 +159,28 @@ The onboarding flow helps you:
 
 ---
 
+## 💾 Backup and Restore
+
+```sh
+python entrypoint.py backup [--output <dir>]   # default: $SPOOLIFY_BACKUP_DIR or ./backups
+python entrypoint.py verify-backup <backup-dir>
+python entrypoint.py restore <backup-dir> [--force]
+```
+
+- A backup set holds `auth.db`, every user's `spoolify.db` and the session signing key `.secret_key`,
+  plus `manifest.json` with SHA-256 checksums, sizes and row counts.
+- It is consistent across all databases: every database is write-locked at the same time while it is
+  copied with SQLite's online backup API, so it can run while the server is up. Writers wait (up to
+  30 s) rather than fail; readers are not affected.
+- The set is written to a temporary directory and renamed only when complete; every copied database
+  passes `PRAGMA integrity_check`.
+- Restore verifies the whole set first, refuses a non-empty data directory unless `--force` is given,
+  and with `--force` moves the existing data aside (`data.pre-restore-*`) instead of deleting it.
+  **Stop the server before restoring.**
+- The backup contains the signing key, so keep it as private as the data. Test a restore periodically.
+
+---
+
 ## 🛠️ Environment Setup
 
 Spoolify uses a `.env` file for configuration. See `.env_example`:

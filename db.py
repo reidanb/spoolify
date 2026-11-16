@@ -35,8 +35,12 @@ def get_db_path(username: str) -> str:
     return os.path.join(user_dir, "spoolify.db")
 
 
+# Writers wait (rather than fail) while a backup briefly holds the database write locks.
+BUSY_TIMEOUT_SECONDS = 30
+
+
 def get_connection(username: str):
-    return sqlite3.connect(get_db_path(username))
+    return sqlite3.connect(get_db_path(username), timeout=BUSY_TIMEOUT_SECONDS)
 
 
 def list_users() -> list:

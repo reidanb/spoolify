@@ -154,6 +154,64 @@ def _run_repair_timestamps():
         conn.close()
 
 
+def _data_dir() -> str:
+    import db
+    return db.DATA_DIR
+
+
+def _run_backup():
+    import backup
+
+    args = sys.argv[2:]
+    if args and (args[0] != "--output" or len(args) != 2):
+        print("Usage: python entrypoint.py backup [--output <directory>]")
+        sys.exit(1)
+    output = args[1] if args else os.environ.get("SPOOLIFY_BACKUP_DIR", "backups")
+    try:
+        path = backup.create_backup(_data_dir(), output)
+    except (backup.BackupError, OSError) as exc:
+        print(f"Backup failed: {exc}")
+        sys.exit(1)
+    manifest = backup.verify_backup(path)
+    print(f"Backup written and verified: {path}")
+    for name, entry in sorted(manifest["files"].items()):
+        rows = ", ".join(f"{k}={v}" for k, v in entry.get("rows", {}).items())
+        print(f"  {name}  {entry['bytes']} bytes{'  ' + rows if rows else ''}")
+    print("The backup contains the session signing key; store it as securely as the data itself.")
+
+
+def _run_verify_backup():
+    import backup
+
+    if len(sys.argv) != 3:
+        print("Usage: python entrypoint.py verify-backup <backup-directory>")
+        sys.exit(1)
+    try:
+        manifest = backup.verify_backup(sys.argv[2])
+    except backup.BackupError as exc:
+        print(f"Backup is NOT valid: {exc}")
+        sys.exit(1)
+    print(f"Backup is valid: {len(manifest['files'])} files, created {manifest['created_at']}")
+
+
+def _run_restore():
+    import backup
+
+    args = sys.argv[2:]
+    if not args or len(args) > 2 or (len(args) == 2 and args[1] != "--force"):
+        print("Usage: python entrypoint.py restore <backup-directory> [--force]")
+        print("Stop the Spoolify server first. --force moves existing data aside; it is not deleted.")
+        sys.exit(1)
+    try:
+        moved = backup.restore_backup(args[0], _data_dir(), force=len(args) == 2)
+    except backup.BackupError as exc:
+        print(f"Restore refused: {exc}")
+        sys.exit(1)
+    print(f"Restored {args[0]} into {os.path.abspath(_data_dir())}")
+    if moved:
+        print(f"Previous data was moved to {moved}")
+
+
 def _announce_setup_token() -> None:
     """If no account exists yet, tell the operator where the first-run setup token is."""
     from auth import ensure_setup_token, _setup_token_path
@@ -205,6 +263,9 @@ def main():
         print("  python entrypoint.py reset-password <username>    Reset a user's password")
         print("  python entrypoint.py repair-timestamps <username> [--apply | --restore]")
         print("                                                    Report/quarantine plays with unusable timestamps")
+        print("  python entrypoint.py backup [--output <dir>]      Write a consistent, verified backup set")
+        print("  python entrypoint.py verify-backup <dir>          Check a backup set")
+        print("  python entrypoint.py restore <dir> [--force]      Restore a backup set (server stopped)")
         print("  python entrypoint.py <cli-command> ...            Run CLI command")
         print()
         print("Available CLI commands:")
@@ -230,6 +291,12 @@ def main():
         _run_create_user()
     elif command == "repair-timestamps":
         _run_repair_timestamps()
+    elif command == "backup":
+        _run_backup()
+    elif command == "verify-backup":
+        _run_verify_backup()
+    elif command == "restore":
+        _run_restore()
     else:
         run_cli()
 

@@ -87,7 +87,8 @@ def _secret_key() -> str:
 
 def _auth_conn():
     os.makedirs(DATA_DIR, exist_ok=True)
-    conn = sqlite3.connect(AUTH_DB_PATH)
+    # Writers wait (rather than fail) while a backup briefly holds the write lock.
+    conn = sqlite3.connect(AUTH_DB_PATH, timeout=30)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

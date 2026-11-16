@@ -1,5 +1,6 @@
-# Runtime data and secrets: never baked into the image.
+# Runtime data, backups and secrets: never baked into the image.
 data/
+backups/
 .env
 *.db
 *.sqlite3
