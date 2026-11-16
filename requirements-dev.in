@@ -1,10 +1,9 @@
 # Development, test and CI tooling. Not installed in the Docker image.
 #
 # Runtime versions are constrained to the pins in requirements.txt so tests run
-# against exactly what ships. Regenerate after updating requirements.txt with:
+# against exactly what ships. After editing, regenerate both locks with:
 #
-#   uv pip compile requirements-dev.in --universal --python-version 3.12 \
-#       --generate-hashes -c requirements.txt -o requirements-dev.txt
+#   scripts/compile-locks.sh
 
 -r requirements.in
 
@@ -12,3 +11,4 @@ pytest
 httpx2  # HTTP client used by starlette.testclient (preferred over httpx since Starlette 1.x)
 ruff
 pip-audit
+uv  # lock generation; CI uses it to detect drift between *.in files and the locks

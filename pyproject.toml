@@ -1,5 +1,7 @@
 [tool.ruff]
 line-length = 160
+# Supported runtime. Ruff reports syntax that is unavailable on this version.
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W"]

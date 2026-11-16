@@ -209,7 +209,7 @@ pip install --require-hashes -r requirements.txt
 ```
 
 Direct dependencies are declared in `requirements.in` (runtime) and `requirements-dev.in` (development).
-After changing either, regenerate the locks with the `uv pip compile` commands at the top of each `.in` file.
+After changing either, regenerate both locks with `scripts/compile-locks.sh` (CI fails if the locks are stale).
 
 ---
 

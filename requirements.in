@@ -1,12 +1,9 @@
 # Runtime dependencies for Spoolify (API + CLI).
 #
 # This file lists direct dependencies only. The installable, hash-pinned lock is
-# requirements.txt, generated from this file. After editing, regenerate with:
+# requirements.txt. After editing, regenerate both locks with:
 #
-#   uv pip compile requirements.in --universal --python-version 3.12 \
-#       --generate-hashes -o requirements.txt
-#
-# Then regenerate requirements-dev.txt (see requirements-dev.in).
+#   scripts/compile-locks.sh
 
 fastapi
 uvicorn
