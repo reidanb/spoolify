@@ -198,6 +198,7 @@ The supported Python version is 3.12. Install the development lock (runtime + te
 pip install --require-hashes -r requirements-dev.txt
 python -m pytest
 ruff check .
+node --test tests/js/   # frontend tests; Node 20+, no npm packages needed
 ```
 
 Tests use temporary directories for all databases, secret keys and uploads; they never read `.env` or touch `data/`.
@@ -270,7 +271,8 @@ Spoolify implements multi-layered security for archive imports and data handling
 - **Path security**: Directory traversal prevention, symlink blocking, encrypted entry rejection
 - **Data validation**: Required field checking, type coercion, deduplication via SHA256 hashing
 - **Account export detection**: Rejects non-streaming-history exports automatically
-- **Privacy-first**: No external API calls, all data stays local
+- **Privacy-first**: No external API calls, all data stays local; Chart.js and fonts are self-hosted (`frontend/vendor/`)
+- **Browser hardening**: Content-Security-Policy (`script-src 'self'`), escaped rendering of imported names, no-sniff/frame/referrer headers
 
 For detailed security documentation, see [docs/SECURITY.md](docs/SECURITY.md).
 

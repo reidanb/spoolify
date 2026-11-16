@@ -46,6 +46,61 @@ app = FastAPI(
 )
 
 
+# Pages load only same-origin scripts, styles, fonts and data. Inline style attributes are
+# still used by the templates, so styles allow 'unsafe-inline'; scripts never do.
+CONTENT_SECURITY_POLICY = "; ".join([
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+])
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+}
+# FastAPI's interactive docs load Swagger UI / ReDoc from a CDN with inline bootstrap
+# scripts, so they are served without the CSP (see C-16 for restricting them).
+CSP_EXEMPT_PATHS = {"/docs", "/docs/oauth2-redirect", "/redoc"}
+
+
+class SecurityHeadersMiddleware:
+    """Adds the CSP and related hardening headers to every HTTP response."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        extra = dict(SECURITY_HEADERS)
+        if scope["path"] not in CSP_EXEMPT_PATHS:
+            extra["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                present = {name.lower() for name, _ in headers}
+                for name, value in extra.items():
+                    if name.lower().encode() not in present:
+                        headers.append((name.lower().encode(), value.encode()))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
+app.add_middleware(SecurityHeadersMiddleware)
+
+
 def get_current_user(spoolify_session: Optional[str] = Cookie(None)) -> str:
     """FastAPI dependency for API routes — returns username or raises 401."""
     username = verify_session_token(spoolify_session) if spoolify_session else None

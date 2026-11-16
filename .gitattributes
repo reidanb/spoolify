@@ -1,2 +1,6 @@
 # Shell scripts run on Linux (CI, containers) and must keep LF line endings.
 *.sh text eol=lf
+
+# Vendored third-party files are kept byte-for-byte; their hashes are recorded in
+# frontend/vendor/VENDOR.md and checked by the tests.
+frontend/vendor/** -text

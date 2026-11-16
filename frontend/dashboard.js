@@ -1112,16 +1112,13 @@ function refreshOverviewCharts() {
   });
 }
 
+// Shared escaping (frontend/html.js) covers both element text and quoted attributes.
 function escapeHtml(text) {
-  const div = document.createElement("div");
-  div.textContent = text ?? "";
-  return div.innerHTML;
+  return window.SpoolifyHtml.escapeHtml(text);
 }
 
 function escapeAttribute(text) {
-  return String(text ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;");
+  return window.SpoolifyHtml.escapeHtml(text);
 }
 
 // Theme Toggle Functions
