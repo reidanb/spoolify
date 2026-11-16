@@ -104,6 +104,56 @@ def _run_create_user():
     print(f"Account created for '{username}'")
 
 
+def _run_repair_timestamps():
+    """Report, quarantine or restore stored plays whose timestamps cannot be used."""
+    import sqlite3
+    import db
+    import integrity
+
+    usage = "Usage: python entrypoint.py repair-timestamps <username> [--apply | --restore]"
+    args = sys.argv[2:]
+    if not args or args[0].startswith("--") or len(args) > 2 or (len(args) == 2 and args[1] not in ("--apply", "--restore")):
+        print(usage)
+        sys.exit(1)
+    username, mode = args[0], (args[1] if len(args) == 2 else None)
+    try:
+        db_path = os.path.join(db.DATA_DIR, db._safe_username(username), "spoolify.db")
+    except ValueError:
+        print(f"Error: invalid username '{username}'")
+        sys.exit(1)
+    if not os.path.isfile(db_path):
+        print(f"Error: no database found for '{username}'")
+        sys.exit(1)
+
+    conn = sqlite3.connect(db_path)
+    try:
+        if mode == "--restore":
+            result = integrity.restore_quarantined(conn)
+            print(f"Restored {result['restored']} quarantined row(s) to plays.")
+            if result["conflicts"]:
+                print(f"{result['conflicts']} row(s) could not be restored and remain quarantined.")
+            return
+
+        rows = integrity.find_invalid_timestamp_rows(conn)
+        print(f"{len(rows)} play(s) have timestamps that cannot be used by the analytics.")
+        for row in rows[:20]:
+            print(f"  id={row['id']} ts={row['ts']!r} track={row['track']!r} artist={row['artist']!r}")
+        if len(rows) > 20:
+            print(f"  ... and {len(rows) - 20} more")
+        if mode is None:
+            if rows:
+                print("Dry run: nothing was changed. Take a backup, then re-run with --apply to move these rows")
+                print("into the plays_quarantine table of the same database (reversible with --restore).")
+        elif rows:
+            moved = integrity.quarantine_invalid_timestamps(conn)
+            print(f"Moved {moved} row(s) to plays_quarantine. Undo with --restore.")
+        already = integrity.quarantined_count(conn)
+        if already:
+            print(f"{already} row(s) are currently quarantined.")
+    finally:
+        conn.close()
+
+
 def _announce_setup_token() -> None:
     """If no account exists yet, tell the operator where the first-run setup token is."""
     from auth import ensure_setup_token, _setup_token_path
@@ -153,6 +203,8 @@ def main():
         print("  python entrypoint.py serve                        Start FastAPI server")
         print("  python entrypoint.py create-user <username>       Create an account")
         print("  python entrypoint.py reset-password <username>    Reset a user's password")
+        print("  python entrypoint.py repair-timestamps <username> [--apply | --restore]")
+        print("                                                    Report/quarantine plays with unusable timestamps")
         print("  python entrypoint.py <cli-command> ...            Run CLI command")
         print()
         print("Available CLI commands:")
@@ -176,6 +228,8 @@ def main():
         _run_reset_password()
     elif command == "create-user":
         _run_create_user()
+    elif command == "repair-timestamps":
+        _run_repair_timestamps()
     else:
         run_cli()
 

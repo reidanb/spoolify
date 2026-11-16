@@ -57,6 +57,18 @@ python entrypoint.py create-user <username>
 python entrypoint.py reset-password <username>
 ```
 
+Imports skip and report records whose timestamps are unusable, and refuse an archive outright
+(writing nothing) if any file is not a UTF-8 JSON array. Databases created by earlier versions may
+still hold rows with unusable timestamps: they are excluded from time-based views and counted in
+`/dashboard-summary` (`data_quality`). To inspect them, and optionally move them into a
+`plays_quarantine` table (reversible):
+
+```sh
+python entrypoint.py repair-timestamps <username>            # dry run: report only
+python entrypoint.py repair-timestamps <username> --apply    # quarantine (take a backup first)
+python entrypoint.py repair-timestamps <username> --restore  # undo
+```
+
 First-run setup in the browser (`/setup`) requires a one-time setup token so that nobody else on the
 network can claim a fresh instance. Set `SPOOLIFY_SETUP_TOKEN`, or read the generated token from
 `data/.setup_token` (the server log names the file at startup). The token is deleted once the first

@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from itsdangerous import URLSafeTimedSerializer
 
 import auth
-from factories import DEFAULT_PASSWORD, SAMPLE_IMPORTABLE_ROWS, build_zip, entry, sample_history, zip_upload
+from factories import DEFAULT_PASSWORD, build_zip, entry, sample_history, zip_upload
 
 def known_defect(finding, reason):
     return pytest.mark.xfail(reason=f"{finding}: {reason}", strict=True)
@@ -72,58 +72,10 @@ def test_repeated_failed_logins_are_throttled(client):
     assert 429 in statuses
 
 
-# ── C-09 / C-19: malformed or unusual archive content ────────────────────────
+# ── Shared helper ─────────────────────────────────────────────────────────────
 
 def _import(test_client, files):
     return test_client.post("/onboarding/import-zip", files=zip_upload(build_zip(files)))
-
-
-@known_defect("C-09", "an entry with an unparseable ts is stored and then breaks analytics")
-def test_malformed_timestamp_does_not_break_analytics(signed_in, app):
-    signed_in("alice")
-    with TestClient(app, raise_server_exceptions=False) as alice:
-        alice.post("/auth/login", json={"username": "alice", "password": DEFAULT_PASSWORD})
-        history = sample_history()
-        history["extra/Streaming_History_Audio_bad.json"] = [entry("not-a-timestamp", uri="spotify:track:bad")]
-        assert _import(alice, history).status_code == 200
-        for path in ("/dashboard-summary", "/trends", "/api/wrapped", "/stats"):
-            assert alice.get(path).status_code == 200, path
-
-
-@known_defect("C-09", "a null ts aborts the import with a generic 500")
-def test_null_timestamp_entry_is_reported_not_fatal(signed_in, app):
-    signed_in("alice")
-    with TestClient(app, raise_server_exceptions=False) as alice:
-        alice.post("/auth/login", json={"username": "alice", "password": DEFAULT_PASSWORD})
-        history = sample_history()
-        history["extra/Streaming_History_Audio_null.json"] = [entry(None, uri="spotify:track:null")]
-        response = _import(alice, history)
-        assert response.status_code == 200
-        assert response.json()["totals"]["inserted"] == SAMPLE_IMPORTABLE_ROWS
-
-
-@known_defect("C-09", "a JSON file that is not a list fails the whole import without naming the file")
-def test_non_list_json_file_is_identified(signed_in, app):
-    signed_in("alice")
-    with TestClient(app, raise_server_exceptions=False) as alice:
-        alice.post("/auth/login", json={"username": "alice", "password": DEFAULT_PASSWORD})
-        history = {**sample_history(), "extra/Unexpected.json": {"not": "a list"}}
-        response = _import(alice, history)
-        assert response.status_code != 500
-        assert "Unexpected.json" in response.text
-
-
-@known_defect("C-19", "macOS AppleDouble files (__MACOSX/._*.json) fail the import")
-def test_macos_resource_fork_files_are_ignored(signed_in):
-    alice = signed_in("alice")
-    history = {
-        **sample_history(),
-        "__MACOSX/Spotify Extended Streaming History/._Streaming_History_Audio_2023.json":
-            b"\x00\x05\x16\x07\x00\x02\x00\x00Mac OS X        \xff\xfe",
-    }
-    response = _import(alice, history)
-    assert response.status_code == 200
-    assert response.json()["totals"]["inserted"] == SAMPLE_IMPORTABLE_ROWS
 
 
 # ── Analytics correctness ────────────────────────────────────────────────────

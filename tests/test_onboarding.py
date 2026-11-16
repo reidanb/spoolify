@@ -79,6 +79,7 @@ class TestImportZip:
             "duplicates": 0,
             "attempted": SAMPLE_IMPORTABLE_ROWS,
             "skipped_missing_track_uri": SAMPLE_PODCAST_ROWS,
+            "rejected_invalid": 0,
             "total_rows": SAMPLE_IMPORTABLE_ROWS,
         }
         assert sorted(f["file"] for f in body["files"]) == [

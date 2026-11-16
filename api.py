@@ -23,7 +23,8 @@ from auth import (
     make_session_token, verify_session_token,
     SESSION_COOKIE, SESSION_MAX_AGE,
 )
-from importer import import_file_stats
+from importer import ImportFileError, import_file_stats, is_valid_timestamp, load_history_file
+from integrity import count_invalid_timestamp_rows
 from request_limits import RequestBodyLimitMiddleware
 from query_data import (
     get_top_artists, get_top_tracks, get_monthly_stats,
@@ -320,6 +321,12 @@ def _get_import_base() -> Path:
     return Path.home().resolve()
 
 
+def _is_macos_metadata(name: str) -> bool:
+    """Finder adds __MACOSX/ and AppleDouble '._*' files when re-zipping; they are not history."""
+    parts = name.replace("\\", "/").split("/")
+    return "__MACOSX" in parts or parts[-1].startswith("._")
+
+
 def _discover_json_files(input_path: str) -> List[Path]:
     path = Path(input_path).expanduser().resolve()
 
@@ -344,7 +351,10 @@ def _discover_json_files(input_path: str) -> List[Path]:
             raise HTTPException(status_code=400, detail="Expected a .json file or directory containing .json files")
         return [path]
 
-    files = sorted(p for p in path.iterdir() if p.is_file() and p.suffix.lower() == ".json")
+    files = sorted(
+        p for p in path.iterdir()
+        if p.is_file() and p.suffix.lower() == ".json" and not _is_macos_metadata(p.name)
+    )
     if not files:
         raise HTTPException(status_code=400, detail="No .json files were found in the provided directory")
     return files
@@ -409,19 +419,22 @@ def _validate_archive_files(files: List[Path], source_label: str, archive_type: 
             "Detected account-info export markers. This looks like an account export package, not a pure Extended Streaming History drop."
         )
 
-    # Sample across the archive and from both ends of each file.
-    for file_path in sampled_files:
-        files_sampled += 1
+    # Every file gets the same structural check as the import; entries are sampled
+    # across the archive and from both ends of each sampled file.
+    sampled_set = set(sampled_files)
+    unreadable_files: List[Dict[str, str]] = []
+    invalid_timestamp_entries = 0
+    for file_path in files:
+        is_sampled = file_path in sampled_set
+        if is_sampled:
+            files_sampled += 1
         try:
-            with file_path.open("r", encoding="utf-8") as f:
-                data = json.load(f)
-        except Exception as exc:
-            logger.error("Failed to parse %s: %s", file_path.name, exc, exc_info=True)
-            issues.append(f"Failed to parse {file_path.name}: invalid or unreadable JSON")
+            data = load_history_file(file_path)
+        except ImportFileError as exc:
+            unreadable_files.append({"file": exc.file_name, "reason": exc.reason})
+            issues.append(f"{exc.file_name} {exc.reason}. Nothing can be imported until it is removed or replaced.")
             continue
-
-        if not isinstance(data, list):
-            issues.append(f"{file_path.name} is not a JSON array.")
+        if not is_sampled:
             continue
 
         for entry in _iter_sample_entries(data, per_file_limit=250):
@@ -436,6 +449,8 @@ def _validate_archive_files(files: List[Path], source_label: str, archive_type: 
 
             if entry.get("spotify_track_uri"):
                 valid_track_uri_entries += 1
+                if not is_valid_timestamp(entry.get("ts")):
+                    invalid_timestamp_entries += 1
             else:
                 missing_track_uri_entries += 1
 
@@ -448,6 +463,11 @@ def _validate_archive_files(files: List[Path], source_label: str, archive_type: 
 
     if sampled_entries == 0:
         issues.append("No valid entries found while sampling archive files.")
+    if invalid_timestamp_entries:
+        issues.append(
+            f"{invalid_timestamp_entries} sampled entries have invalid timestamps; "
+            "entries like these are skipped and reported during import."
+        )
 
     if username:
         conn = get_connection(username)
@@ -475,6 +495,8 @@ def _validate_archive_files(files: List[Path], source_label: str, archive_type: 
         "account_export_markers_found": account_markers,
         "entries_with_track_uri": valid_track_uri_entries,
         "entries_missing_track_uri": missing_track_uri_entries,
+        "entries_invalid_timestamp": invalid_timestamp_entries,
+        "unreadable_files": unreadable_files,
         "expected_key_match_pct": key_match_pct,
         "archive_timespan": {
             "start": min_ts.isoformat() if min_ts else None,
@@ -509,6 +531,20 @@ def _import_archive_files(files: List[Path], mode: str, username: Optional[str] 
     if not username:
         raise HTTPException(status_code=400, detail="Could not detect Spotify username from archive. Pass user explicitly.")
 
+    # Check every file before writing anything, so an unusable file cannot leave a
+    # partial import behind.
+    unreadable = []
+    for file_path in files:
+        try:
+            load_history_file(file_path)
+        except ImportFileError as exc:
+            unreadable.append(str(exc))
+    if unreadable:
+        raise HTTPException(
+            status_code=400,
+            detail="Nothing was imported because some files could not be used: " + "; ".join(unreadable),
+        )
+
     conn = get_connection(username)
     init_db(conn)
 
@@ -517,6 +553,7 @@ def _import_archive_files(files: List[Path], mode: str, username: Optional[str] 
         "duplicates": 0,
         "attempted": 0,
         "skipped_missing_track_uri": 0,
+        "rejected_invalid": 0,
     }
     file_summaries: List[Dict[str, Any]] = []
 
@@ -527,12 +564,15 @@ def _import_archive_files(files: List[Path], mode: str, username: Optional[str] 
             totals["duplicates"] += stats["duplicates"]
             totals["attempted"] += stats["attempted"]
             totals["skipped_missing_track_uri"] += stats["skipped_missing_track_uri"]
+            totals["rejected_invalid"] += stats["rejected_invalid"]
             file_summaries.append(
                 {
                     "file": file_path.name,
                     "inserted": stats["inserted"],
                     "duplicates": stats["duplicates"],
                     "attempted": stats["attempted"],
+                    "rejected_invalid": stats["rejected_invalid"],
+                    "rejections": stats["rejections"],
                 }
             )
 
@@ -609,7 +649,7 @@ def _extract_zip_json_files(upload: UploadFile) -> List[Path]:
                     if info.flag_bits & 0x1:
                         raise HTTPException(status_code=400, detail="Encrypted ZIP entries are not supported")
 
-                    if not normalized_name.lower().endswith(".json"):
+                    if not normalized_name.lower().endswith(".json") or _is_macos_metadata(normalized_name):
                         continue
 
                     if info.file_size > MAX_ZIP_FILE_UNCOMPRESSED_BYTES:
@@ -698,12 +738,16 @@ def _cleanup_staged_files(files: List[Path]) -> None:
 
 
 def _parse_ts(ts_value: Any) -> Optional[datetime]:
+    """Parse a timestamp to an aware UTC datetime (naive values are taken as UTC)."""
     if not ts_value or not isinstance(ts_value, str):
         return None
     try:
-        return datetime.fromisoformat(ts_value.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(ts_value.replace("Z", "+00:00"))
     except ValueError:
         return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
 
 
 def _get_db_total_rows(conn) -> int:
@@ -1160,6 +1204,9 @@ def dashboard_summary(current_user: str = Depends(get_current_user)) -> Dict[str
                 "segments": trends_data.get("trend_segments", {}) if trends_data else {},
             },
             "insights": insights[:5],
+            # Rows whose timestamps cannot be placed in time are left untouched but are
+            # excluded from time-based views; see `entrypoint.py repair-timestamps`.
+            "data_quality": {"invalid_timestamp_rows": count_invalid_timestamp_rows(conn)},
         }
         return _with_meta(payload)
     except Exception as e:

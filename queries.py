@@ -1,4 +1,5 @@
 from query_data import get_listening_profile_data, get_yearly_trend
+from integrity import VALID_TS_SQL
 
 
 def print_stats(conn):
@@ -58,10 +59,10 @@ def print_stats(conn):
     print(f"Total play count: {play_count}")
 
     print("\nMonthly Listening Stats:")
-    cur.execute('''
+    cur.execute(f'''
         SELECT substr(ts, 1, 7) AS month, COUNT(*), SUM(ms_played) / 60000 AS minutes
         FROM plays
-        WHERE ts IS NOT NULL
+        WHERE {VALID_TS_SQL}
         GROUP BY month
         ORDER BY month
     ''')
@@ -74,10 +75,10 @@ def print_stats(conn):
         print(f"\nPeak Month: {peak_month[0]} - {int(peak_month[2])} minutes")
 
     print("\nYearly Listening Summary:")
-    cur.execute('''
+    cur.execute(f'''
         SELECT substr(ts, 1, 4) AS year, COUNT(*), SUM(ms_played) / 60000 AS minutes
         FROM plays
-        WHERE ts IS NOT NULL
+        WHERE {VALID_TS_SQL}
         GROUP BY year
         ORDER BY year
     ''')
@@ -90,10 +91,10 @@ def print_stats(conn):
         print(f"\nPeak Year: {peak_year[0]} - {int(peak_year[2])} minutes")
 
     print("\nHour-of-Day Listening Patterns:")
-    cur.execute('''
+    cur.execute(f'''
         SELECT CAST(strftime('%H', ts) AS INTEGER) AS hour, COUNT(*), SUM(ms_played) / 60000 AS minutes
         FROM plays
-        WHERE ts IS NOT NULL
+        WHERE {VALID_TS_SQL}
         GROUP BY hour
         ORDER BY hour
     ''')
@@ -142,10 +143,10 @@ def print_top_tracks(conn):
 
 def print_monthly(conn):
     cur = conn.cursor()
-    cur.execute('''
+    cur.execute(f'''
         SELECT substr(ts, 1, 7) AS month, COUNT(*), SUM(ms_played) / 60000 AS minutes
         FROM plays
-        WHERE ts IS NOT NULL
+        WHERE {VALID_TS_SQL}
         GROUP BY month
         ORDER BY month
     ''')
@@ -161,10 +162,10 @@ def print_monthly(conn):
 
 def print_yearly(conn):
     cur = conn.cursor()
-    cur.execute('''
+    cur.execute(f'''
         SELECT substr(ts, 1, 4) AS year, COUNT(*), SUM(ms_played) / 60000 AS minutes
         FROM plays
-        WHERE ts IS NOT NULL
+        WHERE {VALID_TS_SQL}
         GROUP BY year
         ORDER BY year
     ''')
@@ -180,10 +181,10 @@ def print_yearly(conn):
 
 def print_hourly(conn):
     cur = conn.cursor()
-    cur.execute('''
+    cur.execute(f'''
         SELECT CAST(strftime('%H', ts) AS INTEGER) AS hour, COUNT(*), SUM(ms_played) / 60000 AS minutes
         FROM plays
-        WHERE ts IS NOT NULL
+        WHERE {VALID_TS_SQL}
         GROUP BY hour
         ORDER BY hour
     ''')

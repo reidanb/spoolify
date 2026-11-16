@@ -1,7 +1,7 @@
 import sys
 import os
 from db import get_connection, init_db
-from importer import import_file
+from importer import ImportFileError, import_file, load_history_file
 from queries import (
     print_top_artists, print_top_tracks, print_monthly, print_yearly,
     print_hourly, print_insights, print_stats,
@@ -64,20 +64,38 @@ def main():
         if not (os.path.isfile(path) or os.path.isdir(path)):
             print(f"File or directory not found: {path}")
             sys.exit(1)
-        conn = get_connection(username)
-        init_db(conn)
         if os.path.isdir(path):
-            json_files = [os.path.join(path, f) for f in os.listdir(path) if f.lower().endswith('.json')]
+            # Skip macOS AppleDouble files ("._name.json") that Finder adds when zipping.
+            json_files = sorted(
+                os.path.join(path, f) for f in os.listdir(path)
+                if f.lower().endswith('.json') and not f.startswith('._')
+            )
             if not json_files:
                 print(f"No JSON files found in directory: {path}")
-                conn.close()
                 sys.exit(1)
-            for json_file in json_files:
-                print(f"Importing {json_file}...")
-                import_file(conn, json_file)
         else:
-            import_file(conn, path)
-        conn.close()
+            json_files = [path]
+        # Check every file first so an unusable one cannot leave a partial import behind.
+        problems = []
+        for json_file in json_files:
+            try:
+                load_history_file(json_file)
+            except ImportFileError as exc:
+                problems.append(str(exc))
+        if problems:
+            print("Nothing was imported because some files could not be used:")
+            for problem in problems:
+                print(f"  {problem}")
+            sys.exit(1)
+        conn = get_connection(username)
+        init_db(conn)
+        try:
+            for json_file in json_files:
+                if os.path.isdir(path):
+                    print(f"Importing {json_file}...")
+                import_file(conn, json_file)
+        finally:
+            conn.close()
         return
 
     # All other commands require database connection
