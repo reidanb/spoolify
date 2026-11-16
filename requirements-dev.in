@@ -1,0 +1,14 @@
+# Development, test and CI tooling. Not installed in the Docker image.
+#
+# Runtime versions are constrained to the pins in requirements.txt so tests run
+# against exactly what ships. Regenerate after updating requirements.txt with:
+#
+#   uv pip compile requirements-dev.in --universal --python-version 3.12 \
+#       --generate-hashes -c requirements.txt -o requirements-dev.txt
+
+-r requirements.in
+
+pytest
+httpx2  # HTTP client used by starlette.testclient (preferred over httpx since Starlette 1.x)
+ruff
+pip-audit

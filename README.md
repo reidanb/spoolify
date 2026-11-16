@@ -185,21 +185,31 @@ Total play count  : 166,140
 
 ## 🧪 Tests
 
+The supported Python version is 3.12. Install the development lock (runtime + test/lint tooling) and run:
+
 ```sh
-python -m pytest tests/
+pip install --require-hashes -r requirements-dev.txt
+python -m pytest
+ruff check .
 ```
+
+Tests use temporary directories for all databases, secret keys and uploads; they never read `.env` or touch `data/`.
+Tests in `tests/test_known_defects.py` are strict `xfail`s describing known issues; remove the marker in the change that fixes the issue.
 
 ---
 
-## 🔌 API Dependencies
+## 🔌 Dependencies
 
 CLI mode works with the standard library.
 
-API mode requires:
+API mode requires the runtime dependencies, pinned with hashes in `requirements.txt`:
 
 ```sh
-pip install fastapi uvicorn python-multipart bcrypt itsdangerous
+pip install --require-hashes -r requirements.txt
 ```
+
+Direct dependencies are declared in `requirements.in` (runtime) and `requirements-dev.in` (development).
+After changing either, regenerate the locks with the `uv pip compile` commands at the top of each `.in` file.
 
 ---
 

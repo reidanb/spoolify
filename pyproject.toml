@@ -3,3 +3,12 @@ line-length = 160
 
 [tool.ruff.lint]
 select = ["E", "F", "W"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Application modules live at the repository root; shared test helpers live in tests/.
+pythonpath = [".", "tests"]
+addopts = "-ra --strict-markers"
+# Known-defect tests are marked xfail. Strict mode turns an unexpected pass into a
+# failure, so the marker must be removed in the same change that fixes the defect.
+xfail_strict = true

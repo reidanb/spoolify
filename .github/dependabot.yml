@@ -1,5 +1,6 @@
 version: 2
 updates:
+  # Hash-pinned locks generated from requirements*.in.
   - package-ecosystem: pip
     directory: "/"
     schedule:
@@ -7,3 +8,19 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: deps
+
+  # Digest-pinned base image in the Dockerfile.
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: deps
+
+  # SHA-pinned actions in .github/workflows.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci

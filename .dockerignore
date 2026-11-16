@@ -1,7 +1,32 @@
+# Runtime data and secrets: never baked into the image.
 data/
+.env
+*.db
+*.sqlite3
+spoolify.db
+*.log
+
+# Version control, CI and editor state.
+.git/
+.github/
+.gitignore
+.dockerignore
+.vscode/
+
+# Development-only material.
+tests/
+docs/
+*.md
+requirements.in
+requirements-dev.in
+requirements-dev.txt
+pyproject.toml
+
+# Local environments and caches.
+.venv/
+venv/
 __pycache__/
 *.pyc
 *.pyo
-.env
-spoolify.db
-*.log
+.pytest_cache/
+.ruff_cache/

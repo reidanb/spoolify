@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"  # Supported runtime; keep in step with the Dockerfile base image.
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  lint:
+    name: Lint (ruff)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: python -m pip install --require-hashes -r requirements-dev.txt
+      - run: ruff check --output-format=github .
+
+  test:
+    name: Tests (Python 3.12)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: python -m pip install --require-hashes -r requirements-dev.txt
+      - name: Run test suite
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python -m pytest -p no:cacheprovider
+      - name: Fail if tests left files in the working tree
+        run: |
+          leftover="$(git status --porcelain --ignored)"
+          if [ -n "$leftover" ]; then echo "$leftover"; exit 1; fi
+
+  audit:
+    name: Dependency audit (pip-audit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: python -m pip install --require-hashes -r requirements-dev.txt
+      - name: Audit runtime lock
+        run: pip-audit --strict --disable-pip --require-hashes -r requirements.txt
+      - name: Audit development lock
+        run: pip-audit --strict --disable-pip --require-hashes -r requirements-dev.txt
+
+  docker-build:
+    name: Docker build verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build image (not pushed)
+        run: docker build --pull --tag spoolify:ci .
+      - name: Verify image contents
+        run: |
+          docker run --rm --entrypoint python spoolify:ci -c "import api, main, entrypoint; print('imports ok')"
+          docker run --rm --entrypoint sh spoolify:ci -c '
+            for path in tests .git .github docs requirements-dev.txt; do
+              if [ -e "/app/$path" ]; then echo "unexpected in image: $path"; exit 1; fi
+            done
+            if python -c "import pytest" 2>/dev/null; then echo "dev dependency pytest present in image"; exit 1; fi
+            echo "image contents ok"'

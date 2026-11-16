@@ -26,6 +26,8 @@ pip-wheel-metadata/
 *.log
 
 # Test output
+.pytest_cache/
+.ruff_cache/
 tests/perf_log.csv
 tests/stdout.log
 tests/stderr.log
