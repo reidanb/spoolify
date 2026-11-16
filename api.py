@@ -24,6 +24,7 @@ from auth import (
     SESSION_COOKIE, SESSION_MAX_AGE,
 )
 from importer import import_file_stats
+from request_limits import RequestBodyLimitMiddleware
 from query_data import (
     get_top_artists, get_top_tracks, get_monthly_stats,
     get_yearly_stats, get_hourly_stats, get_overall_stats,
@@ -98,9 +99,6 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_headers)
 
 
-app.add_middleware(SecurityHeadersMiddleware)
-
-
 def get_current_user(spoolify_session: Optional[str] = Cookie(None)) -> str:
     """FastAPI dependency for API routes — returns username or raises 401."""
     username = verify_session_token(spoolify_session) if spoolify_session else None
@@ -132,6 +130,29 @@ MAX_ZIP_JSON_FILES = 500
 MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES = 512 * 1024 * 1024
 MAX_ZIP_FILE_UNCOMPRESSED_BYTES = 64 * 1024 * 1024
 MAX_ZIP_COMPRESSION_RATIO = 200
+
+# Request body limits, enforced by RequestBodyLimitMiddleware before any parsing.
+UPLOAD_PATHS = {"/onboarding/validate-archive-zip", "/onboarding/import-zip"}
+MULTIPART_OVERHEAD_BYTES = 1024 * 1024
+MAX_REQUEST_BODY_BYTES = 1024 * 1024  # every non-upload request (JSON, forms)
+
+
+def _body_limit_for(path: str) -> int:
+    if path in UPLOAD_PATHS:
+        return MAX_ZIP_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES
+    return MAX_REQUEST_BODY_BYTES
+
+
+# Starlette runs the last-added middleware first: security headers wrap everything,
+# including the 401/413 responses produced by the body limit.
+app.add_middleware(
+    RequestBodyLimitMiddleware,
+    limit_for=lambda path: _body_limit_for(path),
+    requires_session=lambda path: path in UPLOAD_PATHS,
+    session_valid=lambda token: verify_session_token(token) is not None,
+    cookie_name=SESSION_COOKIE,
+)
+app.add_middleware(SecurityHeadersMiddleware)
 
 ACCOUNT_INFO_EXPORT_MARKERS = {
     "yoursoundcapsule.json",

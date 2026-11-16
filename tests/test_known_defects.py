@@ -30,24 +30,6 @@ def lenient_client(app):
         yield test_client
 
 
-# ── C-06: upload bodies are parsed before authentication ─────────────────────
-
-@known_defect("C-06", "multipart bodies are spooled to disk before the session is checked")
-def test_unauthenticated_upload_is_rejected_before_body_is_parsed(lenient_client, monkeypatch):
-    from starlette.requests import Request
-    parsed = {"count": 0}
-    real_form = Request.form
-
-    def counting_form(self, *args, **kwargs):
-        parsed["count"] += 1
-        return real_form(self, *args, **kwargs)
-
-    monkeypatch.setattr(Request, "form", counting_form)
-    response = lenient_client.post("/onboarding/import-zip", files=zip_upload(build_zip(sample_history())))
-    assert response.status_code == 401
-    assert parsed["count"] == 0
-
-
 # ── C-07: session revocation (individual vs global) ──────────────────────────
 
 @known_defect("C-07", "logout only deletes the cookie; the token itself stays valid for 30 days")

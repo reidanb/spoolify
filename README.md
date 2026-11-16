@@ -268,6 +268,7 @@ Spoolify/
 Spoolify implements multi-layered security for archive imports and data handling:
 
 - **ZIP bomb protection**: Compression ratio validation, size limits, entry count checks
+- **Request limits before parsing**: uploads require a valid session and are capped (200 MB + multipart overhead; 1 MB for other requests) before any body is read, including chunked uploads
 - **Path security**: Directory traversal prevention, symlink blocking, encrypted entry rejection
 - **Data validation**: Required field checking, type coercion, deduplication via SHA256 hashing
 - **Account export detection**: Rejects non-streaming-history exports automatically
