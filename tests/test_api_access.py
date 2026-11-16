@@ -45,7 +45,7 @@ PROTECTED_ROUTES = [r for r in _app_routes() if r not in PUBLIC_ROUTES | PAGE_RO
 def test_route_inventory_is_known():
     """Fails when a route is added or removed, prompting review of its access rules."""
     assert set(_app_routes()) == PUBLIC_ROUTES | PAGE_ROUTES | set(PROTECTED_ROUTES)
-    assert len(PROTECTED_ROUTES) == 16
+    assert len(PROTECTED_ROUTES) == 17
 
 
 @pytest.mark.parametrize("method,path", PROTECTED_ROUTES)

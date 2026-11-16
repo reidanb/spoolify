@@ -1,10 +1,12 @@
 import functools
+import hashlib
 import hmac
 import logging
 import os
 import re
 import secrets
 import sqlite3
+import time
 
 import bcrypt
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
@@ -97,6 +99,17 @@ def _auth_conn():
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
     """)
+    # Server-side session records: the cookie carries a signed session id, and only its
+    # SHA-256 is stored, so this table cannot be turned back into valid cookies.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS sessions (
+            token_hash TEXT PRIMARY KEY,
+            username TEXT NOT NULL,
+            created_at REAL NOT NULL,
+            revoked_at REAL
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_username ON sessions(username)")
     conn.commit()
     return conn
 
@@ -167,12 +180,20 @@ def user_exists(username: str) -> bool:
 
 
 def reset_password(username: str, new_password: str) -> bool:
+    """Set a new password and sign the account out of every session, atomically."""
     validate_password(new_password)
     pw_hash = _hash_password(new_password)
     conn = _auth_conn()
-    cur = conn.execute("UPDATE users SET password_hash = ? WHERE username = ?", (pw_hash, username))
-    conn.commit()
-    conn.close()
+    try:
+        with conn:
+            cur = conn.execute("UPDATE users SET password_hash = ? WHERE username = ?", (pw_hash, username))
+            if cur.rowcount > 0:
+                conn.execute(
+                    "UPDATE sessions SET revoked_at = ? WHERE username = ? AND revoked_at IS NULL",
+                    (_now(), username),
+                )
+    finally:
+        conn.close()
     return cur.rowcount > 0
 
 
@@ -235,15 +256,110 @@ def check_setup_token(candidate: str) -> bool:
 
 
 # ── Sessions ───────────────────────────────────────────────────────────────────
+#
+# A session cookie is a signed {"u": username, "s": session id}. It is accepted only if
+# the signature is valid and within SESSION_MAX_AGE, and a matching, unrevoked session
+# record exists for an account that still exists. Revocation therefore takes effect on
+# the next request:
+#   - revoke_session:       one browser/device (logout)
+#   - revoke_all_sessions:  every session of an account ("sign out everywhere")
+#   - reset_password:       revokes every session of the account
+# Cookies issued before server-side sessions existed (a bare signed username) are
+# rejected, so users sign in once after upgrading.
+
+SESSION_SALT = "session.v2"
+
+
+def _now() -> float:
+    return time.time()
+
+
+def _session_hash(session_id: str) -> str:
+    return hashlib.sha256(session_id.encode()).hexdigest()
+
+
+def _read_session_cookie(token: str):
+    """Return (username, session_id) from a correctly signed, unexpired cookie, else None."""
+    if not token or not isinstance(token, str):
+        return None
+    serializer = URLSafeTimedSerializer(_secret_key())
+    try:
+        payload = serializer.loads(token, salt=SESSION_SALT, max_age=SESSION_MAX_AGE)
+    except (BadSignature, SignatureExpired):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    username, session_id = payload.get("u"), payload.get("s")
+    if not isinstance(username, str) or not isinstance(session_id, str) or not session_id:
+        return None
+    return username, session_id
+
 
 def make_session_token(username: str) -> str:
-    s = URLSafeTimedSerializer(_secret_key())
-    return s.dumps(username, salt="session")
+    session_id = secrets.token_urlsafe(32)
+    now = _now()
+    conn = _auth_conn()
+    try:
+        with conn:
+            conn.execute(
+                "INSERT INTO sessions (token_hash, username, created_at) VALUES (?, ?, ?)",
+                (_session_hash(session_id), username, now),
+            )
+            # Keep the table bounded: drop records that can no longer authenticate anyone.
+            conn.execute("DELETE FROM sessions WHERE created_at < ?", (now - SESSION_MAX_AGE,))
+    finally:
+        conn.close()
+    return URLSafeTimedSerializer(_secret_key()).dumps({"u": username, "s": session_id}, salt=SESSION_SALT)
 
 
 def verify_session_token(token: str) -> str | None:
-    s = URLSafeTimedSerializer(_secret_key())
-    try:
-        return s.loads(token, salt="session", max_age=SESSION_MAX_AGE)
-    except (BadSignature, SignatureExpired):
+    parsed = _read_session_cookie(token)
+    if parsed is None:
         return None
+    username, session_id = parsed
+    conn = _auth_conn()
+    try:
+        row = conn.execute(
+            """
+            SELECT s.username FROM sessions s JOIN users u ON u.username = s.username
+            WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.created_at >= ?
+            """,
+            (_session_hash(session_id), _now() - SESSION_MAX_AGE),
+        ).fetchone()
+    finally:
+        conn.close()
+    return username if row and row[0] == username else None
+
+
+def revoke_session(token: str) -> bool:
+    """Revoke the single session a cookie belongs to. Returns True if one was revoked."""
+    parsed = _read_session_cookie(token)
+    if parsed is None:
+        return False
+    conn = _auth_conn()
+    try:
+        with conn:
+            cur = conn.execute(
+                "UPDATE sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL",
+                (_now(), _session_hash(parsed[1])),
+            )
+    finally:
+        conn.close()
+    return cur.rowcount > 0
+
+
+def revoke_all_sessions(username: str | None = None) -> int:
+    """Revoke every session of one account, or of all accounts when username is None."""
+    conn = _auth_conn()
+    try:
+        with conn:
+            if username is None:
+                cur = conn.execute("UPDATE sessions SET revoked_at = ? WHERE revoked_at IS NULL", (_now(),))
+            else:
+                cur = conn.execute(
+                    "UPDATE sessions SET revoked_at = ? WHERE username = ? AND revoked_at IS NULL",
+                    (_now(), username),
+                )
+    finally:
+        conn.close()
+    return cur.rowcount

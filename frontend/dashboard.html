@@ -25,7 +25,10 @@
           <button id="btn-import" class="btn btn-secondary" title="Import More Data">Import More Data</button>
           <button id="theme-toggle" class="theme-toggle-btn" title="Toggle Dark Mode" aria-label="Toggle dark mode">🌙</button>
           <form method="post" action="/auth/logout" style="margin:0">
-            <button type="submit" class="btn btn-ghost" title="Sign out">Sign out</button>
+            <button type="submit" class="btn btn-ghost" title="Sign out of this browser">Sign out</button>
+          </form>
+          <form method="post" action="/auth/logout-all" style="margin:0">
+            <button type="submit" class="btn btn-ghost" title="Sign out of every browser and device">Sign out everywhere</button>
           </form>
         </div>
       </div>

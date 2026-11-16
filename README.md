@@ -69,6 +69,13 @@ python entrypoint.py repair-timestamps <username> --apply    # quarantine (take 
 python entrypoint.py repair-timestamps <username> --restore  # undo
 ```
 
+Sessions are stored server-side in `auth.db` and checked on every request, so signing out, signing out
+everywhere, a password reset or `python entrypoint.py revoke-sessions <username> | --all-users` takes
+effect immediately. Session cookies from versions before server-side sessions are not accepted; users
+sign in once after upgrading. Restoring an older backup also restores the sessions that existed then;
+run `revoke-sessions --all-users` afterwards if that matters. Set `SPOOLIFY_COOKIE_SECURE=1` when
+Spoolify is served over HTTPS.
+
 First-run setup in the browser (`/setup`) requires a one-time setup token so that nobody else on the
 network can claim a fresh instance. Set `SPOOLIFY_SETUP_TOKEN`, or read the generated token from
 `data/.setup_token` (the server log names the file at startup). The token is deleted once the first
@@ -133,7 +140,8 @@ Auth endpoints:
 - `GET /setup` — first-run account creation page
 - `POST /auth/setup` — create the first account (requires the first-run setup token)
 - `POST /auth/login` — sign in, sets session cookie
-- `POST /auth/logout` — sign out, clears cookie
+- `POST /auth/logout` — sign out of this browser (the session is revoked server-side)
+- `POST /auth/logout-all` — sign out of every browser and device
 - `GET /auth/me` — returns current authenticated username
 - `GET /users` — list users with a local database
 

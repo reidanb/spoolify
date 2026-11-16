@@ -206,7 +206,7 @@ class TestSigningKey:
         auth.create_user("alice", DEFAULT_PASSWORD)
         client.post("/auth/login", json={"username": "alice", "password": DEFAULT_PASSWORD})
         token = client.cookies[auth.SESSION_COOKIE]
-        assert URLSafeTimedSerializer("key-from-environment").loads(token, salt="session") == "alice"
+        assert URLSafeTimedSerializer("key-from-environment").loads(token, salt=auth.SESSION_SALT)["u"] == "alice"
         assert not (isolated_env.data_dir / ".secret_key").exists()
 
     def test_rotating_the_key_invalidates_existing_sessions(self, signed_in, isolated_env):

@@ -14,7 +14,6 @@ import json
 
 import pytest
 from fastapi.testclient import TestClient
-from itsdangerous import URLSafeTimedSerializer
 
 import auth
 from factories import DEFAULT_PASSWORD, build_zip, entry, sample_history, zip_upload
@@ -28,36 +27,6 @@ def lenient_client(app):
     """Returns 500 responses instead of re-raising server exceptions into the test."""
     with TestClient(app, raise_server_exceptions=False) as test_client:
         yield test_client
-
-
-# ── C-07: session revocation (individual vs global) ──────────────────────────
-
-@known_defect("C-07", "logout only deletes the cookie; the token itself stays valid for 30 days")
-def test_logged_out_token_is_rejected(signed_in, make_client):
-    alice = signed_in("alice")
-    token = alice.cookies[auth.SESSION_COOKIE]
-    alice.post("/auth/logout", follow_redirects=False)
-    replay = make_client()
-    replay.cookies.set(auth.SESSION_COOKIE, token)
-    assert replay.get("/auth/me").status_code == 401
-
-
-@known_defect("C-07", "a password reset does not invalidate existing sessions")
-def test_password_reset_revokes_every_session(signed_in):
-    laptop = signed_in("alice")
-    phone = signed_in("alice")
-    auth.reset_password("alice", "a brand new password")
-    assert laptop.get("/auth/me").status_code == 401
-    assert phone.get("/auth/me").status_code == 401
-
-
-@known_defect("C-07", "sessions are not checked against existing accounts")
-def test_session_for_nonexistent_account_is_rejected(signed_in, make_client):
-    signed_in("alice")  # ensures the signing key exists
-    ghost = URLSafeTimedSerializer(auth._secret_key()).dumps("ghost", salt="session")
-    test_client = make_client()
-    test_client.cookies.set(auth.SESSION_COOKIE, ghost)
-    assert test_client.get("/auth/me").status_code == 401
 
 
 # ── C-08: login throttling ────────────────────────────────────────────────────

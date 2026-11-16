@@ -20,7 +20,7 @@ from pydantic import BaseModel
 from db import get_connection, init_db, list_users, _safe_username
 from auth import (
     user_count, create_first_user, verify_user, check_setup_token, CredentialError,
-    make_session_token, verify_session_token,
+    make_session_token, verify_session_token, revoke_session, revoke_all_sessions,
     SESSION_COOKIE, SESSION_MAX_AGE,
 )
 from importer import ImportFileError, import_file_stats, is_valid_timestamp, load_history_file
@@ -113,6 +113,11 @@ def session_user(spoolify_session: Optional[str] = Cookie(None)) -> Optional[str
     return verify_session_token(spoolify_session) if spoolify_session else None
 
 
+def _cookie_secure() -> bool:
+    """Set SPOOLIFY_COOKIE_SECURE=1 when Spoolify is served over HTTPS (e.g. behind a TLS proxy)."""
+    return os.environ.get("SPOOLIFY_COOKIE_SECURE", "").strip().lower() in {"1", "true", "yes"}
+
+
 def _set_session_cookie(response, username: str) -> None:
     response.set_cookie(
         SESSION_COOKIE,
@@ -120,7 +125,12 @@ def _set_session_cookie(response, username: str) -> None:
         max_age=SESSION_MAX_AGE,
         httponly=True,
         samesite="lax",
+        secure=_cookie_secure(),
     )
+
+
+def _clear_session_cookie(response) -> None:
+    response.delete_cookie(SESSION_COOKIE, httponly=True, samesite="lax", secure=_cookie_secure())
 
 API_SCHEMA_VERSION = "2.0.0"
 
@@ -898,9 +908,21 @@ def auth_login(payload: LoginRequest):
 
 
 @app.post("/auth/logout", include_in_schema=False)
-def auth_logout():
+def auth_logout(spoolify_session: Optional[str] = Cookie(None)):
+    """Sign out this browser only: its session is revoked server-side."""
+    if spoolify_session:
+        revoke_session(spoolify_session)
     response = RedirectResponse("/login", status_code=302)
-    response.delete_cookie(SESSION_COOKIE)
+    _clear_session_cookie(response)
+    return response
+
+
+@app.post("/auth/logout-all", include_in_schema=False)
+def auth_logout_all(current_user: str = Depends(get_current_user)):
+    """Sign out everywhere: revoke every session of the current account."""
+    revoke_all_sessions(current_user)
+    response = RedirectResponse("/login", status_code=302)
+    _clear_session_cookie(response)
     return response
 
 

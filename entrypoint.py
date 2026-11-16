@@ -80,7 +80,23 @@ def _run_reset_password():
 
     new_password = _prompt_new_password(username)
     reset_password(username, new_password)
-    print(f"Password updated for '{username}'")
+    print(f"Password updated for '{username}'; all of their sessions were signed out.")
+
+
+def _run_revoke_sessions():
+    from auth import revoke_all_sessions, user_exists
+
+    args = sys.argv[2:]
+    if len(args) != 1:
+        print("Usage: python entrypoint.py revoke-sessions <username> | --all-users")
+        sys.exit(1)
+    if args[0] == "--all-users":
+        print(f"Signed out {revoke_all_sessions()} session(s) across all accounts.")
+        return
+    if not user_exists(args[0]):
+        print(f"Error: no account found for '{args[0]}'")
+        sys.exit(1)
+    print(f"Signed out {revoke_all_sessions(args[0])} session(s) for '{args[0]}'.")
 
 
 def _run_create_user():
@@ -260,7 +276,9 @@ def main():
         print("Usage:")
         print("  python entrypoint.py serve                        Start FastAPI server")
         print("  python entrypoint.py create-user <username>       Create an account")
-        print("  python entrypoint.py reset-password <username>    Reset a user's password")
+        print("  python entrypoint.py reset-password <username>    Reset a user's password (signs out their sessions)")
+        print("  python entrypoint.py revoke-sessions <username> | --all-users")
+        print("                                                    Sign out every session of an account (or all)")
         print("  python entrypoint.py repair-timestamps <username> [--apply | --restore]")
         print("                                                    Report/quarantine plays with unusable timestamps")
         print("  python entrypoint.py backup [--output <dir>]      Write a consistent, verified backup set")
@@ -289,6 +307,8 @@ def main():
         _run_reset_password()
     elif command == "create-user":
         _run_create_user()
+    elif command == "revoke-sessions":
+        _run_revoke_sessions()
     elif command == "repair-timestamps":
         _run_repair_timestamps()
     elif command == "backup":
