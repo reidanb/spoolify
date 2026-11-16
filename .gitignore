@@ -3,6 +3,10 @@ __pycache__/
 *.py[cod]
 *$py.class
 
+# Runtime data: per-user databases, auth.db, signing key, setup token
+data/
+backups/
+
 # SQLite database files
 *.db
 *.sqlite3

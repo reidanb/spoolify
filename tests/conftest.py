@@ -29,6 +29,7 @@ os.environ.update({
     "SPOOLIFY_IMPORT_BASE": str(_SESSION_ROOT / "unused-default-import-base"),
     # Present-but-empty keeps load_dotenv() from filling these in from a .env file.
     "SPOOLIFY_SECRET_KEY": "",
+    "SPOOLIFY_SETUP_TOKEN": "",
     "SPOOLIFY_USER": "",
     "SPOOLIFY_LOG_FILE": "",
 })
@@ -69,6 +70,7 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setenv("SPOOLIFY_DATA_DIR", str(data_dir))
     monkeypatch.setenv("SPOOLIFY_IMPORT_BASE", str(import_base))
     monkeypatch.setenv("SPOOLIFY_SECRET_KEY", "")
+    monkeypatch.setenv("SPOOLIFY_SETUP_TOKEN", "")
     monkeypatch.setattr(db, "DATA_DIR", str(data_dir))
     monkeypatch.setattr(auth, "DATA_DIR", str(data_dir))
     monkeypatch.setattr(auth, "AUTH_DB_PATH", str(data_dir / "auth.db"))
@@ -77,6 +79,12 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setattr(tempfile, "tempdir", str(temp_dir))
 
     return SimpleNamespace(data_dir=data_dir, import_base=import_base, temp_dir=temp_dir)
+
+
+@pytest.fixture
+def setup_token():
+    """The first-run setup token for the empty test instance."""
+    return auth.ensure_setup_token()
 
 
 @pytest.fixture

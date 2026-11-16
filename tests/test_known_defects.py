@@ -19,9 +19,6 @@ from itsdangerous import URLSafeTimedSerializer
 import auth
 from factories import DEFAULT_PASSWORD, SAMPLE_IMPORTABLE_ROWS, build_zip, entry, sample_history, zip_upload
 
-LONG_PASSWORD = "p" * 73  # bcrypt 5.x refuses passwords longer than 72 bytes
-
-
 def known_defect(finding, reason):
     return pytest.mark.xfail(reason=f"{finding}: {reason}", strict=True)
 
@@ -31,21 +28,6 @@ def lenient_client(app):
     """Returns 500 responses instead of re-raising server exceptions into the test."""
     with TestClient(app, raise_server_exceptions=False) as test_client:
         yield test_client
-
-
-# ── C-02: account names that the data layer cannot store ─────────────────────
-
-@known_defect("C-02", "setup accepts usernames the data layer rejects, bricking the instance")
-def test_setup_rejects_username_unusable_for_storage(lenient_client):
-    response = lenient_client.post("/auth/setup", json={"username": "John Smith", "password": DEFAULT_PASSWORD})
-    assert response.status_code == 400
-    assert auth.user_count() == 0
-
-
-@known_defect("C-02", "'..' passes validation and stores the database outside the data directory")
-def test_setup_rejects_dot_segment_username(lenient_client):
-    response = lenient_client.post("/auth/setup", json={"username": "..", "password": DEFAULT_PASSWORD})
-    assert response.status_code == 400
 
 
 # ── C-06: upload bodies are parsed before authentication ─────────────────────
@@ -96,20 +78,7 @@ def test_session_for_nonexistent_account_is_rejected(signed_in, make_client):
     assert test_client.get("/auth/me").status_code == 401
 
 
-# ── C-08: login hardening ────────────────────────────────────────────────────
-
-@known_defect("C-08", "bcrypt 5 raises ValueError for >72-byte passwords, surfacing as a 500")
-def test_overlong_password_at_setup_is_a_client_error(lenient_client):
-    response = lenient_client.post("/auth/setup", json={"username": "alice", "password": LONG_PASSWORD})
-    assert response.status_code in (400, 422)
-
-
-@known_defect("C-08", "bcrypt 5 raises ValueError for >72-byte passwords, surfacing as a 500")
-def test_overlong_password_at_login_is_rejected_not_500(lenient_client):
-    auth.create_user("alice", DEFAULT_PASSWORD)
-    response = lenient_client.post("/auth/login", json={"username": "alice", "password": LONG_PASSWORD})
-    assert response.status_code in (400, 401, 422)
-
+# ── C-08: login throttling ────────────────────────────────────────────────────
 
 @known_defect("C-08", "no throttling of repeated failed logins")
 def test_repeated_failed_logins_are_throttled(client):

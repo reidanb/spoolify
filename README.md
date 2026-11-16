@@ -50,11 +50,18 @@ python entrypoint.py --user <username> insights
 python entrypoint.py --user <username> wrapped --year 2025 --json
 ```
 
-To reset a local account password from the shell:
+To create an account or reset a password from the shell:
 
 ```sh
+python entrypoint.py create-user <username>
 python entrypoint.py reset-password <username>
 ```
+
+First-run setup in the browser (`/setup`) requires a one-time setup token so that nobody else on the
+network can claim a fresh instance. Set `SPOOLIFY_SETUP_TOKEN`, or read the generated token from
+`data/.setup_token` (the server log names the file at startup). The token is deleted once the first
+account exists. New usernames are 3-32 lowercase letters, digits, `.`, `_` or `-`; passwords are
+8 characters to 72 bytes.
 
 Example output:
 
@@ -112,7 +119,7 @@ Auth endpoints:
 
 - `GET /login` — login page
 - `GET /setup` — first-run account creation page
-- `POST /auth/setup` — create first account
+- `POST /auth/setup` — create the first account (requires the first-run setup token)
 - `POST /auth/login` — sign in, sets session cookie
 - `POST /auth/logout` — sign out, clears cookie
 - `GET /auth/me` — returns current authenticated username

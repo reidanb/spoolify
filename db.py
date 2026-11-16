@@ -15,14 +15,22 @@ _USERNAME_RE = re.compile(r'^[a-zA-Z0-9_.\-]{1,64}$')
 
 
 def _safe_username(username: str) -> str:
-    if not _USERNAME_RE.match(username):
+    """
+    Validate a name used to locate a user's data directory. This is deliberately more
+    permissive than the policy for new accounts (auth.validate_new_username) so that
+    existing accounts keep working, but it never allows '.' or '..'.
+    """
+    if not isinstance(username, str) or not _USERNAME_RE.match(username) or set(username) == {"."}:
         raise ValueError(f"Invalid username: {username!r}")
     return username
 
 
 def get_db_path(username: str) -> str:
     safe = _safe_username(username)
-    user_dir = os.path.join(DATA_DIR, safe)
+    data_root = os.path.abspath(DATA_DIR)
+    user_dir = os.path.join(data_root, safe)
+    if os.path.dirname(os.path.abspath(user_dir)) != data_root:
+        raise ValueError(f"Invalid username: {username!r}")
     os.makedirs(user_dir, exist_ok=True)
     return os.path.join(user_dir, "spoolify.db")
 

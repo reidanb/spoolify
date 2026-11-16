@@ -73,8 +73,15 @@
 
       <form id="setup-form" autocomplete="on">
         <div class="auth-field">
+          <label for="setup-token">Setup token</label>
+          <input type="password" id="setup-token" name="setup-token" autocomplete="off" required aria-describedby="setup-token-help" />
+          <p class="subtitle" id="setup-token-help">The server log says where to find it at startup. By default it is in <code>data/.setup_token</code> until the first account exists.</p>
+        </div>
+        <div class="auth-field">
           <label for="username">Username</label>
-          <input type="text" id="username" name="username" autocomplete="username" required />
+          <input type="text" id="username" name="username" autocomplete="username" required
+                 minlength="3" maxlength="32" pattern="[a-z0-9][a-z0-9._\-]{1,30}[a-z0-9_\-]" aria-describedby="username-help" />
+          <p class="subtitle" id="username-help">3–32 lowercase letters, digits, '.', '_' or '-'.</p>
         </div>
         <div class="auth-field">
           <label for="password">Password</label>
@@ -99,12 +106,23 @@
       e.preventDefault();
       errorEl.style.display = "none";
 
+      const setupToken = document.getElementById("setup-token").value.trim();
       const username = document.getElementById("username").value.trim();
       const password = document.getElementById("password").value;
       const confirm = document.getElementById("confirm").value;
 
+      if (!setupToken) {
+        errorEl.textContent = "The setup token is required.";
+        errorEl.style.display = "block";
+        return;
+      }
       if (!username) {
         errorEl.textContent = "Username is required.";
+        errorEl.style.display = "block";
+        return;
+      }
+      if (new TextEncoder().encode(password).length > 72) {
+        errorEl.textContent = "Password must be at most 72 bytes.";
         errorEl.style.display = "block";
         return;
       }
@@ -126,7 +144,7 @@
         const res = await fetch("/auth/setup", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username, password }),
+          body: JSON.stringify({ username, password, setup_token: setupToken }),
         });
 
         if (res.ok) {

@@ -44,18 +44,9 @@ def run_cli():
     main()
 
 
-def _run_reset_password():
+def _prompt_new_password(username: str) -> str:
     import getpass
-    from auth import user_exists, reset_password
-
-    if len(sys.argv) < 3:
-        print("Usage: python entrypoint.py reset-password <username>")
-        sys.exit(1)
-
-    username = sys.argv[2]
-    if not user_exists(username):
-        print(f"Error: no account found for '{username}'")
-        sys.exit(1)
+    from auth import CredentialError, validate_password
 
     try:
         new_password = getpass.getpass(f"New password for {username}: ")
@@ -67,12 +58,67 @@ def _run_reset_password():
     if new_password != confirm:
         print("Error: passwords do not match")
         sys.exit(1)
-    if len(new_password) < 8:
-        print("Error: password must be at least 8 characters")
+    try:
+        validate_password(new_password)
+    except CredentialError as exc:
+        print(f"Error: {exc}")
+        sys.exit(1)
+    return new_password
+
+
+def _run_reset_password():
+    from auth import user_exists, reset_password
+
+    if len(sys.argv) < 3:
+        print("Usage: python entrypoint.py reset-password <username>")
         sys.exit(1)
 
+    username = sys.argv[2]
+    if not user_exists(username):
+        print(f"Error: no account found for '{username}'")
+        sys.exit(1)
+
+    new_password = _prompt_new_password(username)
     reset_password(username, new_password)
     print(f"Password updated for '{username}'")
+
+
+def _run_create_user():
+    from auth import CredentialError, create_user, validate_new_username
+
+    if len(sys.argv) < 3:
+        print("Usage: python entrypoint.py create-user <username>")
+        sys.exit(1)
+
+    username = sys.argv[2]
+    try:
+        validate_new_username(username)
+    except CredentialError as exc:
+        print(f"Error: {exc}")
+        sys.exit(1)
+
+    password = _prompt_new_password(username)
+    if not create_user(username, password):
+        print(f"Error: an account named '{username}' already exists")
+        sys.exit(1)
+    print(f"Account created for '{username}'")
+
+
+def _announce_setup_token() -> None:
+    """If no account exists yet, tell the operator where the first-run setup token is."""
+    from auth import ensure_setup_token, _setup_token_path
+
+    if ensure_setup_token() is None:
+        return
+    if os.environ.get("SPOOLIFY_SETUP_TOKEN", "").strip():
+        source = "the SPOOLIFY_SETUP_TOKEN environment variable"
+    else:
+        source = f"the file {os.path.abspath(_setup_token_path())}"
+    logging.getLogger("spoolify").warning(
+        "No accounts exist yet. Open /setup and enter the setup token from %s, "
+        "or create an account with: python entrypoint.py create-user <username>",
+        source,
+    )
 
 
 def run_api():
@@ -86,6 +132,8 @@ def run_api():
         sys.exit(1)
 
     from api import app
+
+    _announce_setup_token()
 
     # Parse optional host:port from remaining args
     host = os.environ.get("SPOOLIFY_API_HOST", "0.0.0.0")
@@ -103,6 +151,7 @@ def main():
     if len(sys.argv) < 2:
         print("Usage:")
         print("  python entrypoint.py serve                        Start FastAPI server")
+        print("  python entrypoint.py create-user <username>       Create an account")
         print("  python entrypoint.py reset-password <username>    Reset a user's password")
         print("  python entrypoint.py <cli-command> ...            Run CLI command")
         print()
@@ -125,6 +174,8 @@ def main():
         run_api()
     elif command == "reset-password":
         _run_reset_password()
+    elif command == "create-user":
+        _run_create_user()
     else:
         run_cli()
 

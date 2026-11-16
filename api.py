@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from db import get_connection, init_db, list_users, _safe_username
 from auth import (
-    user_count, create_user, verify_user,
+    user_count, create_first_user, verify_user, check_setup_token, CredentialError,
     make_session_token, verify_session_token,
     SESSION_COOKIE, SESSION_MAX_AGE,
 )
@@ -182,6 +182,7 @@ class LoginRequest(BaseModel):
 class SetupRequest(BaseModel):
     username: str
     password: str
+    setup_token: str = ""
 
 
 class ArchivePathRequest(BaseModel):
@@ -748,14 +749,21 @@ def setup_page(user: Optional[str] = Depends(session_user)):
 def auth_setup(payload: SetupRequest):
     if user_count() > 0:
         raise HTTPException(status_code=403, detail="Setup already complete")
-    if not payload.username.strip() or not payload.password:
+    if not check_setup_token(payload.setup_token):
+        raise HTTPException(status_code=403, detail="A valid setup token is required")
+    username = payload.username.strip()
+    if not username or not payload.password:
         raise HTTPException(status_code=400, detail="Username and password are required")
-    ok = create_user(payload.username.strip(), payload.password)
-    if not ok:
-        raise HTTPException(status_code=409, detail="Username already taken")
+    try:
+        created = create_first_user(username, payload.password)
+    except CredentialError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not created:
+        # Another request completed setup between the checks above and this insert.
+        raise HTTPException(status_code=403, detail="Setup already complete")
     from fastapi.responses import JSONResponse
-    response = JSONResponse({"ok": True, "username": payload.username.strip()})
-    _set_session_cookie(response, payload.username.strip())
+    response = JSONResponse({"ok": True, "username": username})
+    _set_session_cookie(response, username)
     return response
 
 

@@ -30,32 +30,34 @@ class TestFirstRunSetup:
         assert login.headers["location"] == "/setup"
         assert client.get("/setup").status_code == 200
 
-    def test_setup_creates_account_and_signs_in(self, client):
-        response = client.post("/auth/setup", json={"username": "alice", "password": DEFAULT_PASSWORD})
+    def test_setup_creates_account_and_signs_in(self, client, setup_token):
+        response = client.post("/auth/setup", json={"username": "alice", "password": DEFAULT_PASSWORD, "setup_token": setup_token})
         assert response.status_code == 200
         assert response.json() == {"ok": True, "username": "alice"}
         assert auth.user_count() == 1
         assert client.get("/auth/me").json() == {"username": "alice"}
 
-    def test_setup_trims_username(self, client):
-        response = client.post("/auth/setup", json={"username": "  alice  ", "password": DEFAULT_PASSWORD})
+    def test_setup_trims_username(self, client, setup_token):
+        response = client.post("/auth/setup", json={"username": "  alice  ", "password": DEFAULT_PASSWORD, "setup_token": setup_token})
         assert response.status_code == 200
         assert auth.user_exists("alice")
         assert not auth.user_exists("  alice  ")
 
-    @pytest.mark.parametrize("payload", [
+    @pytest.mark.parametrize("credentials", [
         {"username": "   ", "password": DEFAULT_PASSWORD},
         {"username": "alice", "password": ""},
     ])
-    def test_setup_rejects_blank_credentials(self, client, payload):
-        assert client.post("/auth/setup", json=payload).status_code == 400
+    def test_setup_rejects_blank_credentials(self, client, setup_token, credentials):
+        assert client.post("/auth/setup", json={**credentials, "setup_token": setup_token}).status_code == 400
         assert auth.user_count() == 0
 
-    def test_setup_is_closed_once_an_account_exists(self, client, make_client):
-        assert client.post("/auth/setup", json={"username": "alice", "password": DEFAULT_PASSWORD}).status_code == 200
+    def test_setup_is_closed_once_an_account_exists(self, client, make_client, setup_token):
+        payload = {"username": "alice", "password": DEFAULT_PASSWORD, "setup_token": setup_token}
+        assert client.post("/auth/setup", json=payload).status_code == 200
 
         intruder = make_client()
-        response = intruder.post("/auth/setup", json={"username": "mallory", "password": DEFAULT_PASSWORD})
+        # Even the (now consumed) setup token cannot create a second account.
+        response = intruder.post("/auth/setup", json={**payload, "username": "mallory"})
         assert response.status_code == 403
         assert not auth.user_exists("mallory")
         assert auth.user_count() == 1
@@ -64,8 +66,8 @@ class TestFirstRunSetup:
         assert page.status_code == 302
         assert page.headers["location"] == "/login"
 
-    def test_password_is_stored_as_bcrypt_hash(self, client, isolated_env):
-        client.post("/auth/setup", json={"username": "alice", "password": DEFAULT_PASSWORD})
+    def test_password_is_stored_as_bcrypt_hash(self, client, isolated_env, setup_token):
+        client.post("/auth/setup", json={"username": "alice", "password": DEFAULT_PASSWORD, "setup_token": setup_token})
         with sqlite3.connect(isolated_env.data_dir / "auth.db") as conn:
             (stored,) = conn.execute("SELECT password_hash FROM users WHERE username = 'alice'").fetchone()
         assert stored.startswith("$2b$")
