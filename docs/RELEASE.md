@@ -43,7 +43,8 @@ The signed baseline at `0e59e94` already implemented first-run setup protection,
 - [x] Linux image build, health, graceful stop, recreation, signing-key persistence and backup restore verified in Docker Desktop WSL2.
 - [x] Reverse-proxy integration verified with HTTPS on an isolated Docker Desktop network.
 - [x] Near-limit authenticated ZIP workload exercised under the 1 GiB limit.
-- [ ] Image passes the high/critical vulnerability threshold. The patched image still reports 50 high-severity Debian package findings across 12 CVEs.
+- [x] Final Alpine image passes the High/Critical scan threshold. The unfiltered scan reported zero findings.
+- [ ] Resolve or explicitly accept the known upstream SQLite residual risk documented in the container assessment.
 - [ ] Security and operational review completed with high-severity findings addressed.
 - [x] Review changes recorded in locally verified signed commits.
 - [ ] Proxmox-specific storage, resource, networking and proxy acceptance completed.
@@ -71,6 +72,36 @@ Docker Desktop 4.99.0, Linux Engine 29.9.3 (linux/amd64, WSL2), Buildx 0.38.1 an
 Local raw evidence is under `%TEMP%\spa-90317d7b`. See `reproducibility-release.txt`, `acceptance-release.log`, `container-smoke-release.log`, `trivy-release.json`, `trivy-release-exit.txt` and `upgrade-release.log`.
 
 The remaining image findings require a patched base or documented package-level disposition before production approval. The signed Debian repositories offered no newer candidates for the remaining affected packages other than OpenSSL 3.5.9, which still falls in the affected range for [CVE-2026-124709](https://www.openssl-library.org/news/vulnerabilities-3.5/index.html). On the eventual Proxmox deployment, repeat the smoke with the actual persistent mount and UID/GID mapping, the chosen storage and cgroup limits, and the real proxy path and certificate chain. Docker Desktop used Linux named volumes and an isolated bridge, so those host-specific checks remain open.
+
+## Alpine runtime follow-up, 2026-11-21
+
+The prior Debian image failed the scan recorded above. The [container security assessment](CONTAINER-SECURITY.md) gives the deduplicated CVE dispositions and measured base-image comparison. Signed runtime commit `0eb1180` produced two identical linux/amd64 images, `sha256:142f78b14dad464cc89e703560c0a3cd0b62ccf4677303446d00b9ff0725504b` (119,034,282 bytes). An unfiltered Trivy 0.76.2 scan of the OS and Python packages exited zero with no findings. The known upstream SQLite and OpenSSL applicability review is separate. The scanner result does not accept the residual SQLite risk.
+
+Docker Desktop WSL2 passed Compose, non-root startup, upload concurrency, signing-key and session persistence, graceful shutdown, SQLite integrity, backup and restore, HTTPS origin and cookie checks, and a disposable Debian-to-Alpine upgrade and snapshot rollback. The final runtime's separate synthetic 328,000-play ZIP was 530,704,008 bytes expanded and took 32.4 s. Peak cgroup memory was 929,861,632 bytes and there were no OOM events. There were 134 targeted synthetic regressions on the matching Alpine/Python/native-library stack before removal of the runtime package installer. The final image also passed the checks for absent pip and ensurepip. The Proxmox target remains untested.
+
+### Private Spotify archives
+
+Read-only ZIP inspection found three structurally valid exports. Each fit the current upload, expanded-size, member-size and compression-ratio limits. Only aggregate measurements are retained here.
+
+| Archive | ZIP MiB | JSON members | Expanded JSON MiB | Largest member MiB | Maximum ratio |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A | 11.30 | 12 | 127.86 | 12.24 | 14.64 |
+| B | 11.61 | 26 | 130.57 | 12.20 | 14.73 |
+| C | 12.39 | 27 | 136.10 | 11.82 | 14.48 |
+
+Each run began with a fresh disposable volume. The app imported A, B and C in that order, repeating each ZIP before proceeding to the next one. The table records the exact release image at the unchanged 1 GiB limit. Memory columns use the per-import sampled cgroup peak, including filesystem cache.
+
+| ZIP | Source records | First inserted | First duplicates | Missing track URI | First / repeat seconds | First / repeat peak MiB | DB bytes after both |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 166,799 | 166,140 | 545 | 114 | 19.81 / 17.26 | 316.6 / 325.2 | 62,308,352 |
+| B | 170,363 | 3,345 | 166,904 | 114 | 14.31 / 10.87 | 334.5 / 326.2 | 63,541,248 |
+| C | 183,886 | 13,508 | 170,258 | 120 | 10.78 / 7.75 | 334.6 / 338.9 | 68,481,024 |
+
+All repeats inserted zero and left the file size unchanged. Independent parsing reconciled the unique event count and summed play durations with SQLite, and the API totals agreed. There were 182,993 unique plays, 348 entries without track URIs across the three source exports, zero invalid timestamps and zero malformed or rejected records. SQLite quick checks passed. No archives were rejected for compatibility or size. Original ZIPs were streamed only to the loopback service, container logging was disabled for these runs, and the disposable containers and database volumes were removed.
+
+The same Trixie workload at 1 GiB versus 2 GiB peaked at 563.4 versus 563.6 MiB, with identical counts and database sizes and no OOM events. First imports totalled 31.07 versus 22.84 s and repeats totalled 24.74 versus 18.55 s. The exact Alpine release peaked at 340.9 MiB and totalled 44.90 s for first imports and 35.88 s for repeats. Timing runs shared the workstation and had different cache and concurrent-test conditions. They establish observed duration, with insufficient evidence of a speed benefit from the higher limit. The memory results support retaining 1 GiB for this workload.
+
+Raw aggregate measurements, build comparisons and scan reports are local under `%TEMP%\spoolify-image-review-d6eb5c5`. The principal files are `real-release-1g.log`, `real-trixie-1g.log`, `real-trixie-2g.log`, `release-image-ids.txt`, `release-scan.json`, `release-synthetic.log`, `release-upgrade.log` and `final-regressions.log`.
 
 ## Browser smoke
 
