@@ -7,7 +7,8 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir --disable-pip-version-check --require-hashes -r requirements.txt
 
-COPY . .
+COPY api.py auth.py backup.py db.py entrypoint.py importer.py integrity.py main.py queries.py query_data.py request_limits.py throttle.py ./
+COPY frontend/ ./frontend/
 RUN groupadd --gid 10001 spoolify && useradd --uid 10001 --gid 10001 --no-create-home spoolify \
     && install -d -m 0700 -o 10001 -g 10001 /app/data
 USER 10001:10001
@@ -22,6 +23,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
 ENV SPOOLIFY_DATA_DIR=data \
     SPOOLIFY_API_HOST=0.0.0.0 \
     SPOOLIFY_API_PORT=8000 \
-    SPOOLIFY_LOG_LEVEL=INFO
+    SPOOLIFY_LOG_LEVEL=INFO \
+    PYTHONUNBUFFERED=1
 
 CMD ["python", "entrypoint.py", "serve"]
