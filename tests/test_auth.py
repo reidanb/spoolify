@@ -16,8 +16,9 @@ import auth
 from factories import DEFAULT_PASSWORD
 
 
-def _set_cookie_header(response):
-    headers = [v for k, v in response.headers.multi_items() if k.lower() == "set-cookie"]
+def _set_cookie_header(response, name=auth.SESSION_COOKIE):
+    headers = [v for k, v in response.headers.multi_items()
+               if k.lower() == "set-cookie" and v.startswith(f"{name}=")]
     assert len(headers) == 1, headers
     return headers[0]
 

@@ -29,18 +29,6 @@ def lenient_client(app):
         yield test_client
 
 
-# ── C-08: login throttling ────────────────────────────────────────────────────
-
-@known_defect("C-08", "no throttling of repeated failed logins")
-def test_repeated_failed_logins_are_throttled(client):
-    auth.create_user("alice", DEFAULT_PASSWORD)
-    statuses = [
-        client.post("/auth/login", json={"username": "alice", "password": f"guess {i}"}).status_code
-        for i in range(20)
-    ]
-    assert 429 in statuses
-
-
 # ── Shared helper ─────────────────────────────────────────────────────────────
 
 def _import(test_client, files):

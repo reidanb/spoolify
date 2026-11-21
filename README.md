@@ -69,6 +69,13 @@ python entrypoint.py repair-timestamps <username> --apply    # quarantine (take 
 python entrypoint.py repair-timestamps <username> --restore  # undo
 ```
 
+Failed sign-ins are throttled (state kept in `auth.db`): at most 30 failures per 15 minutes per
+client IP, and after 5 failures on one account name each further attempt waits progressively longer
+(capped at 5 minutes, never a lockout). Unknown names are treated identically, so throttling does not
+reveal which accounts exist. Browsers that have signed in before keep a device cookie and are throttled
+on their own, so an attack on an account cannot lock its owner out of their devices. Behind a reverse
+proxy, set uvicorn's `FORWARDED_ALLOW_IPS` to the proxy address so real client IPs are used.
+
 Sessions are stored server-side in `auth.db` and checked on every request, so signing out, signing out
 everywhere, a password reset or `python entrypoint.py revoke-sessions <username> | --all-users` takes
 effect immediately. Session cookies from versions before server-side sessions are not accepted; users

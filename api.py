@@ -26,6 +26,7 @@ from auth import (
 from importer import ImportFileError, import_file_stats, is_valid_timestamp, load_history_file
 from integrity import count_invalid_timestamp_rows
 from request_limits import RequestBodyLimitMiddleware
+import throttle
 from query_data import (
     get_top_artists, get_top_tracks, get_monthly_stats,
     get_yearly_stats, get_hourly_stats, get_overall_stats,
@@ -894,16 +895,49 @@ def auth_setup(payload: SetupRequest):
     from fastapi.responses import JSONResponse
     response = JSONResponse({"ok": True, "username": username})
     _set_session_cookie(response, username)
+    _set_device_cookie(response, username, None)
     return response
 
 
+def _set_device_cookie(response, username: str, existing_device: Optional[str]) -> None:
+    """Mark this browser as a trusted device for the account (see throttle.py)."""
+    if existing_device:
+        return
+    response.set_cookie(
+        throttle.DEVICE_COOKIE,
+        throttle.make_device_cookie(username),
+        max_age=throttle.DEVICE_MAX_AGE,
+        path="/auth",
+        httponly=True,
+        samesite="lax",
+        secure=_cookie_secure(),
+    )
+
+
 @app.post("/auth/login")
-def auth_login(payload: LoginRequest):
-    if not verify_user(payload.username, payload.password):
+def auth_login(payload: LoginRequest, request: Request):
+    client_ip = request.client.host if request.client else "unknown"
+    device = throttle.trusted_device(request.cookies.get(throttle.DEVICE_COOKIE), payload.username)
+    wait = throttle.retry_after(client_ip, payload.username, device)
+    if wait:
+        # Same response whether or not the account exists; the password is not checked.
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many sign-in attempts. Try again in {wait} seconds.",
+            headers={"Retry-After": str(wait)},
+        )
+    with throttle.verification_slot() as acquired:
+        if not acquired:
+            raise HTTPException(status_code=503, detail="Sign-in is busy; please retry shortly.", headers={"Retry-After": "1"})
+        valid = verify_user(payload.username, payload.password)
+    if not valid:
+        throttle.record_failure(client_ip, payload.username, device)
         raise HTTPException(status_code=401, detail="Invalid username or password")
+    throttle.clear_device(device)
     from fastapi.responses import JSONResponse
     response = JSONResponse({"ok": True, "username": payload.username})
     _set_session_cookie(response, payload.username)
+    _set_device_cookie(response, payload.username, device)
     return response
 
 
