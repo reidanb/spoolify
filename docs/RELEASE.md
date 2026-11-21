@@ -1,4 +1,4 @@
-﻿# Archive-import release verification
+# Archive-import release verification
 
 ## Changelog
 
@@ -40,15 +40,37 @@ The signed baseline at `0e59e94` already implemented first-run setup protection,
 - [x] Python 3.12.10 on Windows passed 354 tests. The POSIX backup-permission test and the symlink test were skipped locally. Ruff passed and Node passed all 10 JavaScript tests.
 - [x] Ran the 170,000-play synthetic benchmark sequentially on Windows against `0e59e94`. Baseline ? remediated source was 16.3 ? 16.5 s for import, 3.8 ? 3.9 s for duplicate re-import, 1.09 ? 1.14 s for the dashboard query set and 7.76 ? 7.59 s for Wrapped. SQLite size was 58.9 MB in both runs. These measurements cover this Windows environment.
 - [x] Source-level integration tests exercised independent accounts, duplicate import, restart persistence, session revocation, SQLite integrity and backup restore.
-- [ ] Linux image build, health, graceful stop, recreation, signing-key persistence and backup restore verified. The local workstation has no Docker engine or Linux runtime.
-- [ ] Reverse-proxy integration verified with HTTPS on isolated infrastructure.
-- [ ] Maximum-size authenticated ZIP workloads and OS-package vulnerabilities in the Linux image assessed.
+- [x] Linux image build, health, graceful stop, recreation, signing-key persistence and backup restore verified in Docker Desktop WSL2.
+- [x] Reverse-proxy integration verified with HTTPS on an isolated Docker Desktop network.
+- [x] Near-limit authenticated ZIP workload exercised under the 1 GiB limit.
+- [ ] Image passes the high/critical vulnerability threshold. The patched image still reports 50 high-severity Debian package findings across 12 CVEs.
 - [ ] Security and operational review completed with high-severity findings addressed.
 - [x] Review changes recorded in locally verified signed commits.
+- [ ] Proxmox-specific storage, resource, networking and proxy acceptance completed.
 
 Re-run the source gates with `python -m pip install --require-hashes -r requirements-dev.txt`, `python -m pytest`, `ruff check .`, `node --test tests/js/*.test.js` and `python scripts/benchmark.py --repo <baseline-checkout>`. Use Python 3.12 and synthetic fixtures. See [OPERATIONS.md](OPERATIONS.md) for the deployment and recovery commands.
 
 Spotify account linking, continuous synchronisation and sync-aware analytics are deferred. The ZIP size limits bound disk use and concurrency. Each JSON member is still parsed in memory, so validate headroom against large archives under the deployment's memory limit. The dependency scans cover the Python locks. Scan the built image separately.
+
+## Docker Desktop acceptance, 2026-11-21
+
+Docker Desktop 4.99.0, Linux Engine 29.9.3 (linux/amd64, WSL2), Buildx 0.38.1 and Compose 5.7.0. The run began at signed commit `3d5e7b5`. The acceptance image contains the Dockerfile from `90e57ae`. The smoke-script fix is `fd63b8a`. The deployment used synthetic accounts and archives, disposable volumes and temporary TLS materials.
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| Image build and reproducibility | Pass | On the starting revision, two builds differed in the pip layer. The Debian fix also introduced a variable loader cache. Disabling pip bytecode compilation, removing the transient loader cache and normalising timestamps yielded two identical clean image IDs, `sha256:939d070ec6630169f25e1ed89be7dbb9e4f3bad124f8985009320f9031061a17`. CI now compares two uncached exports using `SOURCE_DATE_EPOCH=0` and `type=docker,rewrite-timestamp=true`, with attestations disabled for the comparison. |
+| Image scan | Fail | Trivy 0.76.2 scanned an image export without socket access. The starting image had 51 high package findings and no critical findings. Debian's pinned `zlib1g` update to `1:1.3.dfsg+really1.3.1-1+deb13u1` cleared CVE-2026-85091. The final scan exited 1 at the high/critical threshold, with 50 high Debian package findings across 12 distinct CVEs and zero critical or high Python findings. Trivy listed no fixed Debian versions for the remaining entries. |
+| Compose and first run | Pass | Base and isolated Compose config validated. Docker reported healthy status, UID and GID 10001, loopback publication, 1 GiB and 128 PID limits, init, dropped capabilities and no-new-privileges. First-run token setup, duplicate import, stats and Wrapped worked. The signing key had mode 0600. |
+| Concurrency and memory | Pass for the exercised workload | With one normal ZIP upload in flight, a second received 503, health stayed at 200, and retry succeeded. A 328,000-play archive was 79,296,508 bytes compressed and 530,704,008 bytes expanded. The largest member was 66,338,001 bytes. Import took 20.4 s, peak cgroup memory was 977,170,432 bytes, and all cgroup OOM counters remained zero. Different archive shapes can change memory demands. |
+| Shutdown and recreation | Pass | Uvicorn logged complete shutdown and the containers exited 143 after SIGTERM. A replacement container retained the original session and signing-key digest. Both SQLite databases passed `PRAGMA integrity_check`. |
+| Backup and complete restore | Pass | The backup manifest covered two SQLite databases and the signing key. A separately started restored service accepted the preserved session and returned the same play count. Both restored databases passed integrity checks. Signing out on the restored service revoked that session there while the source service retained its own session. |
+| Linux-only regressions | Pass | The two tests skipped on Windows passed in a disposable Linux test environment: owner-only backup permissions and resolution of archive entries to the configured import directory. See `linux-regressions.log`. |
+| HTTPS reverse proxy | Pass | A dedicated nginx 1.31.9 proxy used a temporary SAN certificate. A client configured to trust it succeeded and the default trust store rejected it. Session cookies were Secure, HttpOnly and SameSite=Lax. The client reused the cookie over HTTPS and withheld it over HTTP. The app rejected a cross-origin logout, accepted same-origin logout and returned 401 for the revoked session. Trusted forwarded HTTPS produced an HTTPS redirect. A direct forged protocol header was ignored, and the proxy replaced a supplied client-IP header. |
+| Upgrade and rollback | Pass | Built the signed `0e59e94` image, populated a disposable volume and verified a backup. The candidate worked after updating data ownership to UID/GID 10001. It preserved sign-in and the signing key, deduplicated the old play, and stored a new one. Restoring the pre-upgrade snapshot to a separate volume and running the baseline preserved its original play count, sign-in and SQLite integrity. |
+
+Local raw evidence is under `%TEMP%\spa-90317d7b`. See `reproducibility-release.txt`, `acceptance-release.log`, `container-smoke-release.log`, `trivy-release.json`, `trivy-release-exit.txt` and `upgrade-release.log`.
+
+The remaining image findings require a patched base or documented package-level disposition before production approval. The signed Debian repositories offered no newer candidates for the remaining affected packages other than OpenSSL 3.5.9, which still falls in the affected range for [CVE-2026-124709](https://www.openssl-library.org/news/vulnerabilities-3.5/index.html). On the eventual Proxmox deployment, repeat the smoke with the actual persistent mount and UID/GID mapping, the chosen storage and cgroup limits, and the real proxy path and certificate chain. Docker Desktop used Linux named volumes and an isolated bridge, so those host-specific checks remain open.
 
 ## Browser smoke
 
