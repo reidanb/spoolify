@@ -8,10 +8,16 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --disable-pip-version-check --require-hashes -r requirements.txt
 
 COPY . .
+RUN groupadd --gid 10001 spoolify && useradd --uid 10001 --gid 10001 --no-create-home spoolify \
+    && install -d -m 0700 -o 10001 -g 10001 /app/data
+USER 10001:10001
 
 VOLUME ["/app/data"]
 
 EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ['SPOOLIFY_API_PORT'] + '/health', timeout=3).close()"]
 
 ENV SPOOLIFY_DATA_DIR=data \
     SPOOLIFY_API_HOST=0.0.0.0 \

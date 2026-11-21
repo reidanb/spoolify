@@ -2,10 +2,23 @@ services:
   spoolify:
     build: .
     ports:
-      - "8000:8000"
+      - "127.0.0.1:${SPOOLIFY_HOST_PORT:-8000}:8000"
     volumes:
       - ./data:/app/data
     env_file:
       - path: .env
         required: false
+    environment:
+      SPOOLIFY_DATA_DIR: /app/data
+      SPOOLIFY_API_HOST: 0.0.0.0
+      SPOOLIFY_API_PORT: "8000"
+      SPOOLIFY_IMPORT_BASE: ${SPOOLIFY_IMPORT_BASE:-/app/imports}
+    mem_limit: 1g
+    pids_limit: 128
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    stop_grace_period: 60s
     restart: unless-stopped

@@ -122,3 +122,8 @@ jobs:
             done
             if python -c "import pytest" 2>/dev/null; then echo "dev dependency pytest present in image"; exit 1; fi
             echo "image contents ok"'
+
+      - name: Validate Compose and exercise container lifecycle
+        run: |
+          docker compose config --quiet
+          bash scripts/check-container.sh spoolify:ci
