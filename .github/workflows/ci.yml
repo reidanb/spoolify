@@ -131,6 +131,7 @@ jobs:
               if [ -e "/app/$path" ]; then echo "unexpected in image: $path"; exit 1; fi
             done
             if python -c "import pytest" 2>/dev/null; then echo "dev dependency pytest present in image"; exit 1; fi
+            python -c "from importlib.util import find_spec; assert find_spec(\"pip\") is None and find_spec(\"ensurepip\") is None"
             echo "image contents ok"'
 
       - name: Validate Compose and exercise container lifecycle
