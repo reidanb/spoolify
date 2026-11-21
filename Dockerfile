@@ -1,11 +1,18 @@
 # Base image pinned by digest for reproducible builds; Dependabot proposes updates.
 FROM python:3.12.16-slim-trixie@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
 
+# Temporary security override until the pinned base includes Debian's zlib fix.
+RUN sed -i 's,http://deb.debian.org,https://deb.debian.org,g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends 'zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1' \
+    && rm -rf /var/lib/apt/lists/* \
+    && rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/cache/ldconfig/aux-cache
+
 WORKDIR /app
 
 # Runtime dependencies only, installed from the hash-pinned lock (see requirements.in).
 COPY requirements.txt .
-RUN pip install --no-cache-dir --disable-pip-version-check --require-hashes -r requirements.txt
+RUN pip install --no-compile --no-cache-dir --disable-pip-version-check --require-hashes -r requirements.txt
 
 COPY api.py auth.py backup.py db.py entrypoint.py importer.py integrity.py main.py queries.py query_data.py request_limits.py throttle.py ./
 COPY frontend/ ./frontend/

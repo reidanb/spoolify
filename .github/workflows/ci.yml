@@ -111,8 +111,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - name: Build image (not pushed)
-        run: docker build --pull --tag spoolify:ci .
+      - name: Build and compare two clean images
+        run: |
+          for tag in ci ci-rebuild; do
+            docker buildx build --pull --no-cache --provenance=false --sbom=false \
+              --build-arg SOURCE_DATE_EPOCH=0 --output type=docker,rewrite-timestamp=true \
+              --tag "spoolify:$tag" .
+          done
+          first=$(docker image inspect --format '{{.Id}}' spoolify:ci)
+          second=$(docker image inspect --format '{{.Id}}' spoolify:ci-rebuild)
+          echo "First build: $first"
+          echo "Second build: $second"
+          test "$first" = "$second"
       - name: Verify image contents
         run: |
           docker run --rm --entrypoint python spoolify:ci -c "import api, main, entrypoint; print('imports ok')"
