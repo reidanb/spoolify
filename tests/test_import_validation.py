@@ -75,6 +75,19 @@ class TestRecordValidation:
         assert "not an object" in stats["rejections"][1]["reason"]
         assert conn.execute(f"SELECT COUNT(*) FROM plays WHERE {integrity.INVALID_TS_SQL}").fetchone()[0] == 0
 
+    def test_unusable_sqlite_fields_are_reported_without_losing_valid_plays(self, tmp_path):
+        valid = entry("2023-06-01T10:00:00Z")
+        entries = [
+            {**valid, "spotify_track_uri": ["unexpected"]},
+            {**valid, "platform": "\ud800"},
+            {**valid, "ms_played": 2**63},
+            valid,
+        ]
+        conn, stats = self._import(tmp_path, entries)
+        assert stats["inserted"] == 1
+        assert stats["rejected_invalid"] == 3
+        conn.close()
+
     def test_rejection_samples_are_capped(self, tmp_path):
         _, stats = self._import(tmp_path, [entry("bad", uri=f"spotify:track:{i}") for i in range(50)])
         assert stats["rejected_invalid"] == 50

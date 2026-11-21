@@ -7,6 +7,11 @@ from datetime import datetime
 # seconds are accepted too; anything else cannot be placed in time by the analytics.
 _TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$")
 MAX_REJECTION_SAMPLES = 5
+MAX_PLAY_DURATION_MS = 2**31 - 1
+TEXT_FIELDS = (
+    "spotify_track_uri", "master_metadata_track_name", "master_metadata_album_artist_name",
+    "master_metadata_album_album_name", "platform",
+)
 
 
 class ImportFileError(Exception):
@@ -46,6 +51,8 @@ def load_history_file(path, file_name=None):
         raise ImportFileError(name, "is not UTF-8 text")
     except json.JSONDecodeError as exc:
         raise ImportFileError(name, f"is not valid JSON (line {exc.lineno}, column {exc.colno})")
+    except (RecursionError, ValueError):
+        raise ImportFileError(name, "exceeds supported JSON nesting or number limits")
     except OSError as exc:
         raise ImportFileError(name, f"could not be read ({exc.strerror or exc})")
     if not isinstance(data, list):
@@ -57,6 +64,16 @@ def _entry_rejection(entry):
     """Return why an entry with a track URI cannot be imported, or None if it is valid."""
     if not is_valid_timestamp(entry.get("ts")):
         return f"invalid timestamp {entry.get('ts')!r}"
+    for field in TEXT_FIELDS:
+        value = entry.get(field)
+        if value is None:
+            continue
+        if not isinstance(value, str):
+            return f"{field} must be text"
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            return f"{field} contains invalid Unicode"
     return None
 
 
@@ -87,8 +104,13 @@ def import_file_stats(conn, path):
         ms_played = entry.get("ms_played")
         try:
             ms_played = int(ms_played) if ms_played is not None else 0
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             ms_played = 0
+        if not 0 <= ms_played <= MAX_PLAY_DURATION_MS:
+            rejected_invalid += 1
+            if len(rejections) < MAX_REJECTION_SAMPLES:
+                rejections.append({"index": index, "reason": "ms_played is outside the supported range"})
+            continue
 
         skipped = entry.get("skipped", False)
         skipped = 1 if skipped in (1, True, "1", "true", "True") else 0
@@ -108,15 +130,14 @@ def import_file_stats(conn, path):
     total_attempted = len(to_insert)
     with conn:
         cur = conn.cursor()
-        total_before = cur.execute("SELECT COUNT(*) FROM plays").fetchone()[0]
+        changes_before = conn.total_changes
         cur.executemany("""
             INSERT OR IGNORE INTO plays
             (ts, track_uri, track_name, artist_name, album_name, ms_played, platform, skipped, hash)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, to_insert)
         total_after = cur.execute("SELECT COUNT(*) FROM plays").fetchone()[0]
-
-    inserted = total_after - total_before
+        inserted = conn.total_changes - changes_before
     duplicates = total_attempted - inserted
     return {
         "inserted": inserted,

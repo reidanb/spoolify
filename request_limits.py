@@ -12,7 +12,9 @@ endpoint come too late. This ASGI middleware runs first:
 """
 
 import json
+from threading import BoundedSemaphore
 
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import HTTPConnection
 
 
@@ -54,6 +56,7 @@ class RequestBodyLimitMiddleware:
         self.requires_session = requires_session
         self.session_valid = session_valid
         self.cookie_name = cookie_name
+        self.upload_slot = BoundedSemaphore(1)
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -61,9 +64,10 @@ class RequestBodyLimitMiddleware:
             return
 
         path = scope["path"]
-        if self.requires_session(path):
+        upload = self.requires_session(path)
+        if upload:
             token = HTTPConnection(scope).cookies.get(self.cookie_name)
-            if not token or not self.session_valid(token):
+            if not token or not await run_in_threadpool(self.session_valid, token):
                 await _send_json(send, 401, "Not authenticated")
                 return
 
@@ -80,6 +84,18 @@ class RequestBodyLimitMiddleware:
                 await _send_json(send, 413, too_large)
                 return
 
+        if not upload:
+            await self._read_limited_request(scope, receive, send, limit, too_large)
+            return
+        if not self.upload_slot.acquire(blocking=False):
+            await _send_json(send, 503, "Another ZIP is being processed. Retry after it finishes.")
+            return
+        try:
+            await self._read_limited_request(scope, receive, send, limit, too_large)
+        finally:
+            self.upload_slot.release()
+
+    async def _read_limited_request(self, scope, receive, send, limit, too_large):
         state = {"received": 0, "exceeded": False, "response_started": False}
 
         async def limited_receive():

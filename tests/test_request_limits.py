@@ -129,6 +129,34 @@ class TestBeforeAnyBodyIsRead:
         assert status == 400
         assert calls == 0
 
+    def test_busy_upload_is_refused_before_reading_and_slot_is_released(self, monkeypatch):
+        import_started = threading.Event()
+        allow_import = threading.Event()
+        extract = api._extract_zip_json_files
+
+        def wait_before_extract(upload):
+            import_started.set()
+            assert allow_import.wait(timeout=10)
+            return extract(upload)
+
+        monkeypatch.setattr(api, "_extract_zip_json_files", wait_before_extract)
+        cookie = _session_cookie()
+        headers = _multipart_headers([("cookie", cookie)])
+        archive = build_zip(sample_history())
+        multipart = _multipart_preamble() + archive + f"\r\n--{BOUNDARY}--\r\n".encode()
+        results = []
+        running = threading.Thread(target=lambda: results.append(call_asgi(UPLOAD, headers=headers, chunks=[multipart])))
+        running.start()
+        try:
+            assert import_started.wait(timeout=5)
+            status, _, read, calls, _ = call_asgi(UPLOAD, headers=headers, chunks=[multipart])
+            assert (status, read, calls) == (503, 0, 0)
+        finally:
+            allow_import.set()
+            running.join(timeout=10)
+        assert results[0][0] == 200
+        assert call_asgi(UPLOAD, headers=headers, chunks=[multipart])[0] == 200
+
     def test_form_parsing_never_starts_for_anonymous_uploads(self, app, monkeypatch):
         """Formerly the C-06 known-defect test: the multipart parser must not run at all."""
         from fastapi.testclient import TestClient

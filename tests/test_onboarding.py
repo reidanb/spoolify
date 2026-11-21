@@ -291,6 +291,20 @@ class TestPathImport:
             assert "allowed import directory" in response.json()["detail"]
         assert _total_plays(alice) == 0
 
+    def test_directory_entries_must_resolve_inside_import_base(self, signed_in, isolated_env, tmp_path):
+        outside = tmp_path / "private.json"
+        outside.write_text("[]", encoding="utf-8")
+        try:
+            (isolated_env.import_base / "history.json").symlink_to(outside)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) != 1314:
+                raise
+            pytest.skip("Windows symlink creation requires developer mode or elevated privileges")
+        alice = signed_in("alice")
+        response = alice.post("/onboarding/validate-archive", json={"path": str(isolated_env.import_base)})
+        assert response.status_code == 400
+        assert "outside the allowed import directory" in response.json()["detail"]
+
     def test_non_json_file_is_refused(self, signed_in, isolated_env):
         alice = signed_in("alice")
         target = isolated_env.import_base / "notes.txt"

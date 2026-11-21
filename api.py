@@ -362,10 +362,13 @@ def _discover_json_files(input_path: str) -> List[Path]:
             raise HTTPException(status_code=400, detail="Expected a .json file or directory containing .json files")
         return [path]
 
-    files = sorted(
-        p for p in path.iterdir()
-        if p.is_file() and p.suffix.lower() == ".json" and not _is_macos_metadata(p.name)
-    )
+    files = []
+    for candidate in sorted(path.iterdir()):
+        if candidate.suffix.lower() != ".json" or _is_macos_metadata(candidate.name) or not candidate.is_file():
+            continue
+        if not candidate.resolve().is_relative_to(allowed_base):
+            raise HTTPException(status_code=400, detail="Archive contains a JSON file outside the allowed import directory")
+        files.append(candidate)
     if not files:
         raise HTTPException(status_code=400, detail="No .json files were found in the provided directory")
     return files
@@ -1178,7 +1181,7 @@ def onboarding_validate_archive(payload: ArchivePathRequest, current_user: str =
 
 
 @app.post("/onboarding/validate-archive-zip")
-async def onboarding_validate_archive_zip(file: UploadFile = File(...), current_user: str = Depends(get_current_user)) -> Dict[str, Any]:
+def onboarding_validate_archive_zip(file: UploadFile = File(...), current_user: str = Depends(get_current_user)) -> Dict[str, Any]:
     """Validate Spotify archive from uploaded ZIP file."""
     staged_files = _extract_zip_json_files(file)
     try:
@@ -1200,7 +1203,7 @@ def onboarding_import_archive(payload: OnboardingImportRequest, current_user: st
 
 
 @app.post("/onboarding/import-zip")
-async def onboarding_import_archive_zip(
+def onboarding_import_archive_zip(
     file: UploadFile = File(...),
     mode: str = Form("historical_backfill"),
     current_user: str = Depends(get_current_user),
