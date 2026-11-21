@@ -105,13 +105,15 @@ function renderHeatmap(heatmapRows, year) {
     if(p<.2) return 1; if(p<.45) return 2; if(p<.75) return 3; return 4;
   }
 
-  const start=new Date(year,0,1);
-  const startDow=start.getDay(); // 0=Sun
+  const start=new Date(0);
+  start.setUTCFullYear(year,0,1);
+  const startDow=start.getUTCDay(); // 0=Sun
   const cells=[];
   // padding before Jan 1
   for(let i=0;i<startDow;i++) cells.push({empty:true});
-  const end=new Date(year,11,31);
-  for(let d=new Date(start);d<=end;d.setDate(d.getDate()+1)) {
+  const end=new Date(start);
+  end.setUTCMonth(11,31);
+  for(let d=new Date(start);d<=end;d.setUTCDate(d.getUTCDate()+1)) {
     const ds=d.toISOString().slice(0,10);
     cells.push({date:ds, data:lookup[ds]||null});
   }

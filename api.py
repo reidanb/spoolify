@@ -38,7 +38,7 @@ from query_data import (
     get_hourly_stats_filtered, get_yearly_stats_filtered,
     get_top_artists_filtered, get_top_tracks_filtered,
     get_date_range_filtered, get_peak_month_filtered,
-    get_yearly_trend, get_wrapped,
+    get_yearly_trend, get_wrapped, validate_month_param,
 )
 
 logger = logging.getLogger(__name__)
@@ -1060,8 +1060,8 @@ def top_artists(current_user: str = Depends(get_current_user), limit: int = Quer
     conn = get_connection(current_user)
     init_db(conn)
     try:
-        data = get_top_artists(conn, limit=limit)
-        payload = [{"name": artist, "minutes": int(minutes)} for artist, minutes in data]
+        data = get_top_artists(conn, limit=limit, include_plays=True)
+        payload = [{"name": artist, "minutes": int(minutes), "plays": plays} for artist, minutes, plays in data]
         return _with_meta(payload)
     except Exception as e:
         logger.error("Internal error in /top-artists: %s", e, exc_info=True)
@@ -1298,10 +1298,12 @@ def dashboard_summary(current_user: str = Depends(get_current_user)) -> Dict[str
 @app.get("/dashboard-summary-filtered")
 def dashboard_summary_filtered(current_user: str = Depends(get_current_user), start: Optional[str] = None, end: Optional[str] = None) -> Dict[str, Any]:
     """Get dashboard summary filtered by date range (YYYY-MM format)."""
-    if start and (len(start) != 7 or start[4] != "-"):
-        raise HTTPException(status_code=400, detail="start must be in YYYY-MM format")
-    if end and (len(end) != 7 or end[4] != "-"):
-        raise HTTPException(status_code=400, detail="end must be in YYYY-MM format")
+    for label, value in (("start", start), ("end", end)):
+        try:
+            validate_month_param(value or None)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"{label} must be a valid YYYY-MM month") from exc
+    start, end = start or None, end or None
 
     conn = get_connection(current_user)
     init_db(conn)

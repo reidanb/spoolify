@@ -41,7 +41,7 @@ def test_stats(alice):
 
 
 def test_top_artists_and_tracks_respect_limit(alice):
-    assert _data(alice.get("/top-artists?limit=1")) == [{"name": "Artist B", "minutes": 14}]
+    assert _data(alice.get("/top-artists?limit=1")) == [{"name": "Artist B", "minutes": 14, "plays": 3}]
     assert _data(alice.get("/top-tracks?limit=4")) == [
         {"name": "Night Song", "artist": "Artist B", "minutes": 12},
         {"name": "Morning Song", "artist": "Artist A", "minutes": 8},

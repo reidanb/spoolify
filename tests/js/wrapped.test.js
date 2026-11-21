@@ -104,3 +104,18 @@ test("non-numeric values in numeric slots are neutralised", async () => {
   assert.ok(markup.includes('style="width:0%"'), "platform percentage was not coerced");
   assert.ok(!markup.includes(`${PAYLOAD}rate`) && !markup.includes(`${ESCAPED}rate`), "skip rate was not coerced");
 });
+
+test("heatmap uses the API date in a positive UTC offset", async () => {
+  const previousTimezone = process.env.TZ;
+  process.env.TZ = "Pacific/Auckland";
+  try {
+    const { document } = await runWrappedPage(hostileWrapped());
+    const datedCells = document.getElementById("hm-grid").children.filter(cell => cell.dataset.date);
+    assert.equal(datedCells[0].dataset.date, "2024-01-01");
+    assert.equal(datedCells.at(-1).dataset.date, "2024-12-31");
+    assert.equal(datedCells.find(cell => cell.dataset.date === "2024-03-01").dataset.plays, 5);
+  } finally {
+    if (previousTimezone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousTimezone;
+  }
+});

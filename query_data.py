@@ -7,14 +7,14 @@ import re
 from datetime import date
 from integrity import VALID_TS_SQL
 
-_MONTH_RE = re.compile(r'^\d{4}-(?:0[1-9]|1[0-2])$')
+_MONTH_RE = re.compile(r'(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])')
 
 
-def _validate_month_param(value):
+def validate_month_param(value):
     """Validates that value matches YYYY-MM format. Raises ValueError if not."""
     if value is None:
         return None
-    if not _MONTH_RE.match(value):
+    if not _MONTH_RE.fullmatch(value):
         raise ValueError("Invalid month format: expected YYYY-MM")
     return value
 
@@ -30,8 +30,8 @@ def _next_month(month_value):
 
 
 def _build_ts_filter(start_month=None, end_month=None, include_ts_not_null=True):
-    start_month = _validate_month_param(start_month)
-    end_month = _validate_month_param(end_month)
+    start_month = validate_month_param(start_month)
+    end_month = validate_month_param(end_month)
 
     clauses = []
     params = []
@@ -43,7 +43,7 @@ def _build_ts_filter(start_month=None, end_month=None, include_ts_not_null=True)
         clauses.append("ts >= ?")
         params.append(start_month + "-01T00:00:00")
 
-    if end_month:
+    if end_month and end_month != "9999-12":
         clauses.append("ts < ?")
         params.append(_next_month(end_month) + "-01T00:00:00")
 
@@ -54,15 +54,16 @@ def _build_ts_filter(start_month=None, end_month=None, include_ts_not_null=True)
     return where_clause, params
 
 
-def get_top_artists(conn, limit=10):
+def get_top_artists(conn, limit=10, *, include_plays=False):
     """Returns top artists by listening time."""
     cur = conn.cursor()
-    cur.execute('''
-        SELECT artist_name, SUM(ms_played) / 60000 AS minutes
+    play_count = ', COUNT(*) AS plays' if include_plays else ''
+    cur.execute(f'''
+        SELECT artist_name, SUM(ms_played) / 60000 AS minutes{play_count}
         FROM plays
         WHERE artist_name IS NOT NULL
         GROUP BY artist_name
-        ORDER BY minutes DESC
+        ORDER BY minutes DESC, artist_name
         LIMIT ?
     ''', (limit,))
     return cur.fetchall()
@@ -386,11 +387,11 @@ def get_peak_month_filtered(conn, start_month=None, end_month=None):
 # ==============================================================================
 
 def _is_partial_year(year_data: dict, sorted_years: list) -> bool:
-    """Returns True if the last year in sorted_years looks incomplete (< 50% of the prior year)."""
+    """Flag a low-volume latest year unless every calendar month has recorded plays."""
     if len(sorted_years) < 2:
         return False
     last, prev = sorted_years[-1], sorted_years[-2]
-    return year_data[last]["minutes"] < 0.5 * year_data[prev]["minutes"]
+    return year_data[last].get("active_months", 0) < 12 and year_data[last]["minutes"] < 0.5 * year_data[prev]["minutes"]
 
 
 # ==============================================================================
@@ -544,7 +545,8 @@ def get_wrapped(conn, year=None):
     """Returns a deterministic yearly summary for the most recent complete year (or a specific year)."""
     cur = conn.cursor()
     cur.execute(f'''
-        SELECT substr(ts, 1, 4) AS year, COUNT(*) AS plays, SUM(ms_played) / 60000 AS minutes
+        SELECT substr(ts, 1, 4) AS year, COUNT(*) AS plays, SUM(ms_played) / 60000 AS minutes,
+               COUNT(DISTINCT substr(ts, 6, 2)) AS active_months
         FROM plays
         WHERE {VALID_TS_SQL}
         GROUP BY year
@@ -553,7 +555,7 @@ def get_wrapped(conn, year=None):
     years = cur.fetchall()
     if not years:
         return {"error": "No data available"}
-    year_data = {int(y): {"plays": p, "minutes": int(m)} for y, p, m in years}
+    year_data = {int(y): {"plays": p, "minutes": int(m), "active_months": n} for y, p, m, n in years}
     sorted_years = sorted(year_data)
     if _is_partial_year(year_data, sorted_years):
         sorted_years = sorted_years[:-1]
@@ -777,11 +779,14 @@ def get_yearly_trend(conn):
         trend_segments["decline"] = f"{decline_start}–{decline_end}"
     if recovery_start:
         trend_segments["recovery"] = f"{recovery_start}–{stable_years[-1]}"
+    comparable_years = sorted(filtered)
     changes = [
-        filtered[years[i]]["minutes"] - filtered[years[i - 1]]["minutes"]
-        for i in range(1, len(years))
+        filtered[later]["minutes"] - filtered[earlier]["minutes"]
+        for earlier, later in zip(comparable_years, comparable_years[1:])
     ]
-    if all(c > 0 for c in changes):
+    if not changes:
+        trend = "stable"
+    elif all(c > 0 for c in changes):
         trend = "increasing"
     elif all(c < 0 for c in changes):
         trend = "decreasing"
