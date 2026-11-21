@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env bash
+#!/usr/bin/env bash
 # Exercise the image on an isolated Docker daemon with synthetic account data.
 set -euo pipefail
 
