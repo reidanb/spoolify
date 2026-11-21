@@ -815,7 +815,7 @@ def _recommend_mode(total_rows: int, archive_latest: Optional[datetime], db_late
     if recency_days <= 30 and db_latest is not None:
         return {
             "recommended_mode": "ongoing_sync_prep",
-            "reason": "Archive includes recent playback and database already has data; use this to top up before sync."
+            "reason": "Archive includes recent playback. Import it to add newer plays to your existing history."
         }
 
     return {
