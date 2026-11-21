@@ -9,6 +9,8 @@ import importlib
 import json
 import sqlite3
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 from fastapi.testclient import TestClient
 
@@ -37,6 +39,21 @@ def _restart_application():
     importlib.reload(auth)
     importlib.reload(api)
     return api.app
+
+
+def test_concurrent_first_use_publishes_one_complete_signing_key(isolated_env):
+    ready = Barrier(8)
+
+    def read_key(_):
+        ready.wait(timeout=5)
+        return auth._secret_key()
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        keys = set(executor.map(read_key, range(8)))
+    key = (isolated_env.data_dir / ".secret_key").read_text()
+    assert keys == {key}
+    assert len(key) == 64
+    assert not list(isolated_env.data_dir.glob(".secret-*"))
 
 
 def test_data_and_sessions_survive_restart(signed_in, import_zip, isolated_env):

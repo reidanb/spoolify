@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import sqlite3
+import tempfile
 import time
 
 import bcrypt
@@ -78,12 +79,24 @@ def _secret_key() -> str:
         return env
     key_path = os.path.join(DATA_DIR, ".secret_key")
     os.makedirs(DATA_DIR, exist_ok=True)
-    if os.path.isfile(key_path):
-        with open(key_path) as f:
-            return f.read().strip()
-    key = secrets.token_hex(32)
-    with open(key_path, "w") as f:
-        f.write(key)
+    if not os.path.isfile(key_path):
+        fd, pending = tempfile.mkstemp(prefix=".secret-", dir=DATA_DIR)
+        try:
+            with os.fdopen(fd, "w", encoding="ascii") as file:
+                file.write(secrets.token_hex(32))
+                file.flush()
+                os.fsync(file.fileno())
+            # Publish the complete key only if another process has not created it.
+            try:
+                os.link(pending, key_path)
+            except FileExistsError:
+                pass
+        finally:
+            os.unlink(pending)
+    with open(key_path, encoding="utf-8") as file:
+        key = file.read().strip()
+    if not key:
+        raise RuntimeError("The persisted session signing key is empty. Restore the key or configure SPOOLIFY_SECRET_KEY.")
     return key
 
 
