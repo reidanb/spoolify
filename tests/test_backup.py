@@ -257,6 +257,26 @@ class TestVerification:
             backup.restore_backup(backup_path, target)
         assert not target.exists() or not any(target.iterdir())
 
+    def test_virtual_table_is_rejected_before_integrity_check(self, tmp_path, monkeypatch):
+        db_file = tmp_path / "backup.db"
+        connect = sqlite3.connect
+        with connect(db_file) as conn:
+            if not conn.execute("SELECT sqlite_compileoption_used('ENABLE_FTS5')").fetchone()[0]:
+                pytest.skip("SQLite has no FTS5 module")
+            conn.execute("CREATE VIRTUAL TABLE documents USING fts5(title)")
+        conn.close()
+        statements = []
+
+        def traced_connect(*args, **kwargs):
+            conn = connect(*args, **kwargs)
+            conn.set_trace_callback(statements.append)
+            return conn
+
+        monkeypatch.setattr(backup.sqlite3, "connect", traced_connect)
+        with pytest.raises(backup.BackupError, match="unsupported table definition"):
+            backup._database_facts(db_file)
+        assert not any("integrity_check" in statement for statement in statements)
+
     def test_modified_database_is_detected(self, backup_path, tmp_path):
         db_file = backup_path / "alice" / "spoolify.db"
         data = bytearray(db_file.read_bytes())

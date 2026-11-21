@@ -18,6 +18,7 @@ re-verifies them, and only then swaps them into place. Stop the server before re
 import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import sqlite3
@@ -87,8 +88,14 @@ def _write_locked(data_dir: Path, timeout: float):
 def _database_facts(path: Path) -> dict:
     conn = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
     try:
+        conn.execute("PRAGMA trusted_schema = OFF")
+        definitions = conn.execute("SELECT name, sql FROM sqlite_schema WHERE type = 'table'").fetchall()
+        # Spoolify only writes ordinary tables. Reject other schemas before the
+        # integrity check can call a virtual-table module.
+        if any(sql is not None and not re.match(r"^CREATE\s+TABLE\s", sql, re.IGNORECASE) for _, sql in definitions):
+            raise BackupError(f"{path.name} contains an unsupported table definition")
         check = conn.execute("PRAGMA integrity_check").fetchone()[0]
-        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        tables = {name for name, _ in definitions}
         rows = {
             table: conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
             for table in sorted(tables & {"users", "plays", "plays_quarantine"})

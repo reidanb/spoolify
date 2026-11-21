@@ -103,6 +103,10 @@ The same Trixie workload at 1 GiB versus 2 GiB peaked at 563.4 versus 563.6 MiB,
 
 Raw aggregate measurements, build comparisons and scan reports are local under `%TEMP%\spoolify-image-review-d6eb5c5`. The principal files are `real-release-1g.log`, `real-trixie-1g.log`, `real-trixie-2g.log`, `release-image-ids.txt`, `release-scan.json`, `release-synthetic.log`, `release-upgrade.log` and `final-regressions.log`.
 
+## Release follow-up
+
+The [container assessment](CONTAINER-SECURITY.md#sqlite-follow-up) records the loaded SQLite binary, stable package availability, verified backup mitigation and remaining acceptance decision. The [Proxmox deployment procedure](PROXMOX-DEPLOYMENT.md) covers image transfer and identity verification, storage, memory, TLS, recovery and rollback. Its Compose override passed local configuration validation with placeholders. The target guest and proxy path still need approval and host verification.
+
 ## Browser smoke
 
 Install Playwright into a disposable directory and use Edge or another installed Playwright browser channel. From the repository root, run:
