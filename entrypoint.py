@@ -260,11 +260,12 @@ def run_api():
     _announce_setup_token()
 
     # Parse optional host:port from remaining args
-    host = os.environ.get("SPOOLIFY_API_HOST", "0.0.0.0")
+    host = os.environ.get("SPOOLIFY_API_HOST", "127.0.0.1")
     port = int(os.environ.get("SPOOLIFY_API_PORT", "8000"))
 
     print(f"Starting Spoolify API on {host}:{port}")
-    print(f"Documentation: http://localhost:{port}/docs")
+    if app.docs_url:
+        print(f"Documentation: http://localhost:{port}{app.docs_url}")
     if LOG_FILE:
         print(f"Logging to: {LOG_FILE}")
     uvicorn.run(app, host=host, port=port, log_level=LOG_LEVEL.lower())

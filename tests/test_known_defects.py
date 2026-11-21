@@ -10,8 +10,6 @@ Not covered here (needs a browser/JS harness): C-04 stored XSS in wrapped.html a
 the C-10 frontend heatmap date shift.
 """
 
-import json
-
 import pytest
 from fastapi.testclient import TestClient
 
@@ -74,10 +72,9 @@ def test_top_artists_include_play_counts(signed_in):
 
 # ── C-15: cross-account metadata ─────────────────────────────────────────────
 
-@known_defect("C-15", "/users lists every account's data directory to any signed-in user")
 def test_users_endpoint_does_not_reveal_other_accounts(signed_in):
     alice = signed_in("alice")
     _import(alice, sample_history())
     bob = signed_in("bob")
-    response = bob.get("/users")
-    assert response.status_code in (403, 404) or "alice" not in json.dumps(response.json())
+    assert bob.get("/users").json() == {"users": []}
+    assert alice.get("/users").json() == {"users": ["alice"]}

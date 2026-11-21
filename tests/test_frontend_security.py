@@ -127,9 +127,31 @@ class TestSecurityHeaders:
         self._assert_hardened(client.get("/stats"))                          # 401
         self._assert_hardened(client.get("/dashboard", follow_redirects=False))  # 302
 
-    @pytest.mark.parametrize("path", ["/docs", "/redoc"])
-    def test_interactive_docs_keep_working_without_csp(self, client, path):
+    @pytest.mark.parametrize("headers", [
+        {"origin": "https://other.example"},
+        {"origin": "null"},
+        {"sec-fetch-site": "same-site"},
+        {"sec-fetch-site": "cross-site"},
+    ])
+    def test_cross_origin_logout_is_denied(self, signed_in, headers):
+        client = signed_in("alice")
+        assert client.post("/auth/logout", headers=headers).status_code == 403
+        assert client.get("/auth/me").status_code == 200
+
+    def test_private_api_responses_are_not_cacheable(self, signed_in):
+        client = signed_in("alice")
+        assert client.get("/auth/me").headers["cache-control"] == "no-store"
+
+    def test_same_origin_logout_behind_tls_proxy(self, signed_in):
+        client = signed_in("alice")
+        response = client.post(
+            "/auth/logout", headers={"origin": "https://testserver", "sec-fetch-site": "same-origin"}, follow_redirects=False,
+        )
+        assert response.status_code == 302
+        assert client.get("/auth/me").status_code == 401
+
+    @pytest.mark.parametrize("path", ["/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"])
+    def test_api_docs_are_disabled_by_default(self, client, path):
         response = client.get(path)
-        assert response.status_code == 200
-        assert "content-security-policy" not in response.headers
-        self._assert_hardened(response, csp=False)
+        assert response.status_code == 404
+        self._assert_hardened(response)

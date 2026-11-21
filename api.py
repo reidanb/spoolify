@@ -6,6 +6,7 @@ Exposes analytics endpoints, onboarding helpers, and import APIs.
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional, List, Dict, Any
+from urllib.parse import urlsplit
 import json
 import logging
 import os
@@ -14,7 +15,7 @@ import tempfile
 import zipfile
 
 from fastapi import FastAPI, Query, HTTPException, UploadFile, File, Form, Cookie, Depends, Request
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from db import get_connection, init_db, list_users, _safe_username
@@ -42,10 +43,14 @@ from query_data import (
 
 logger = logging.getLogger(__name__)
 
+API_DOCS_ENABLED = os.environ.get("SPOOLIFY_API_DOCS", "").strip().lower() in {"1", "true", "yes"}
 app = FastAPI(
     title="Spoolify API",
     description="FastAPI service for Spotify listening analytics and onboarding",
-    version="1.0.0"
+    version="1.0.0",
+    docs_url="/docs" if API_DOCS_ENABLED else None,
+    redoc_url="/redoc" if API_DOCS_ENABLED else None,
+    openapi_url="/openapi.json" if API_DOCS_ENABLED else None,
 )
 
 
@@ -69,7 +74,7 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "no-referrer",
 }
 # FastAPI's interactive docs load Swagger UI / ReDoc from a CDN with inline bootstrap
-# scripts, so they are served without the CSP (see C-16 for restricting them).
+# scripts, so they are served without the CSP when explicitly enabled.
 CSP_EXEMPT_PATHS = {"/docs", "/docs/oauth2-redirect", "/redoc"}
 
 
@@ -85,7 +90,9 @@ class SecurityHeadersMiddleware:
             return
 
         extra = dict(SECURITY_HEADERS)
-        if scope["path"] not in CSP_EXEMPT_PATHS:
+        if not scope["path"].startswith("/frontend/"):
+            extra["Cache-Control"] = "no-store"
+        if not API_DOCS_ENABLED or scope["path"] not in CSP_EXEMPT_PATHS:
             extra["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
 
         async def send_with_headers(message):
@@ -97,6 +104,21 @@ class SecurityHeadersMiddleware:
                         headers.append((name.lower().encode(), value.encode()))
                 message = {**message, "headers": headers}
             await send(message)
+
+        if scope["method"] not in {"GET", "HEAD", "OPTIONS"}:
+            headers = Request(scope).headers
+            origin = headers.get("origin")
+            try:
+                # The proxy must preserve Host. TLS may terminate upstream of the application.
+                origin_host = urlsplit(origin).netloc if origin is not None else None
+            except ValueError:
+                origin_host = ""
+            if headers.get("sec-fetch-site") in {"same-site", "cross-site"} or (
+                origin is not None and (not origin_host or origin_host.lower() != headers.get("host", "").lower())
+            ):
+                response = JSONResponse({"detail": "Cross-origin request denied"}, status_code=403)
+                await response(scope, receive, send_with_headers)
+                return
 
         await self.app(scope, receive, send_with_headers)
 
@@ -895,7 +917,6 @@ def auth_setup(payload: SetupRequest):
     if not created:
         # Another request completed setup between the checks above and this insert.
         raise HTTPException(status_code=403, detail="Setup already complete")
-    from fastapi.responses import JSONResponse
     response = JSONResponse({"ok": True, "username": username})
     _set_session_cookie(response, username)
     _set_device_cookie(response, username, None)
@@ -937,7 +958,6 @@ def auth_login(payload: LoginRequest, request: Request):
         throttle.record_failure(client_ip, payload.username, device)
         raise HTTPException(status_code=401, detail="Invalid username or password")
     throttle.clear_device(device)
-    from fastapi.responses import JSONResponse
     response = JSONResponse({"ok": True, "username": payload.username})
     _set_session_cookie(response, payload.username)
     _set_device_cookie(response, payload.username, device)
@@ -1000,8 +1020,8 @@ def health():
 
 @app.get("/users")
 def users(current_user: str = Depends(get_current_user)):
-    """List all users with imported data."""
-    return {"users": list_users()}
+    """Return the caller's username if they have a local database."""
+    return {"users": [current_user] if current_user in list_users() else []}
 
 
 @app.get("/stats")
