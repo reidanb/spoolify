@@ -97,6 +97,10 @@ Duplicates skipped: 0
 Total rows in database: 7504
 ```
 
+### Docker Compose
+
+Use the [operations runbook](docs/OPERATIONS.md) to prepare the data directory, start Compose and configure HTTPS. The archive-import application uses no Spotify API credentials.
+
 ### Web API Mode
 
 Start the API server:
@@ -108,7 +112,7 @@ python entrypoint.py serve
 Optional environment variables:
 
 ```env
-SPOOLIFY_API_HOST=0.0.0.0
+SPOOLIFY_API_HOST=127.0.0.1
 SPOOLIFY_API_PORT=8000
 SPOOLIFY_LOG_LEVEL=INFO
 SPOOLIFY_LOG_FILE=spoolify.log
@@ -121,8 +125,8 @@ Useful URLs after startup:
 - Onboarding UI: `http://localhost:8000/`
 - Dashboard UI (main post-import hub): `http://localhost:8000/dashboard`
 - Raw stats JSON endpoint: `http://localhost:8000/stats`
-- Swagger docs: `http://localhost:8000/docs`
-- ReDoc: `http://localhost:8000/redoc`
+- With `SPOOLIFY_API_DOCS=1` for local development, Swagger docs: `http://localhost:8000/docs`
+- With the same opt-in, ReDoc: `http://localhost:8000/redoc`
 
 Main endpoints:
 
@@ -150,7 +154,7 @@ Auth endpoints:
 - `POST /auth/logout` — sign out of this browser (the session is revoked server-side)
 - `POST /auth/logout-all` — sign out of every browser and device
 - `GET /auth/me` — returns current authenticated username
-- `GET /users` — list users with a local database
+- `GET /users` — return the signed-in username if it has a local database
 
 See full API details in `docs/API.md`.
 
@@ -203,7 +207,7 @@ Spoolify uses a `.env` file for configuration. See `.env_example`:
 ```
 SPOOLIFY_DATA_DIR=data           # Directory for per-user databases and auth.db
 SPOOLIFY_SECRET_KEY=             # Optional — auto-generated at data/.secret_key if absent
-SPOOLIFY_API_HOST=0.0.0.0
+SPOOLIFY_API_HOST=127.0.0.1
 SPOOLIFY_API_PORT=8000
 SPOOLIFY_LOG_LEVEL=INFO          # DEBUG / INFO / WARNING / ERROR
 SPOOLIFY_LOG_FILE=spoolify.log   # Omit to log to stderr only
@@ -227,7 +231,7 @@ cp .env_example .env
 Example (Windows PowerShell):
 
 ```
-Measure-Command { python main.py import "C:/Users/nonadmin_reidan/Downloads/Spotify Extended Streaming History" }
+Measure-Command { python main.py import "C:/path/to/Spotify Extended Streaming History" }
 
 Days              : 0
 Hours             : 0
@@ -251,7 +255,7 @@ node --test tests/js/   # frontend tests; Node 20+, no npm packages needed
 ```
 
 Tests use temporary directories for all databases, secret keys and uploads; they never read `.env` or touch `data/`.
-Tests in `tests/test_known_defects.py` are strict `xfail`s describing known issues; remove the marker in the change that fixes the issue.
+The pre-deployment regression tests are in tests/test_known_defects.py.
 
 ---
 

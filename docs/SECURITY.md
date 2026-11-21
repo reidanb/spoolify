@@ -22,9 +22,9 @@ This document describes the security features and practices implemented in Spool
 Spoolify is designed around **privacy-first** and **zero-network** principles:
 
 - **No External API Calls**: Spoolify never contacts Spotify or any external service. All data processing is local.
-- **No Account Authentication**: Spoolify does not require Spotify account login or API credentials.
+- **Local Accounts**: The web application requires a Spoolify account. It uses no Spotify login or API credentials.
 - **Reproducible Processing**: All operations are deterministic; same input always produces same output.
-- **Local Database**: All data is stored in a configurable local SQLite database file. Default location: `spoolify.db` in project root.
+- **Local Database**: Each account has a separate SQLite database under `SPOOLIFY_DATA_DIR`.
 
 ---
 
@@ -37,15 +37,15 @@ All Spotify Extended Streaming History data remains on your local machine:
 - JSON import files are read directly from disk or ZIP archives.
 - Data is inserted into a local SQLite database.
 - Analytics are computed locally with no network transmission.
-- No telemetry, logging, or external data forwarding is performed.
+- Spoolify sends no telemetry or analytics to third parties. The server writes operational logs.
 
 ### Configurable Database Location
 
-The database file path can be customized via environment variable:
+Set the shared data root with SPOOLIFY_DATA_DIR (default data). For example:
 
 ```bash
 # .env file
-SPOOLIFY_DB_FILE=/path/to/custom/spoolify.db
+SPOOLIFY_DATA_DIR=/path/to/spoolify/data
 ```
 
 This allows users to:
@@ -76,11 +76,11 @@ Spoolify detects and rejects Spotify account-info exports (full account packages
 Before importing, Spoolify validates the archive structure:
 
 1. **File Discovery**: Only `.json` files matching Extended Streaming History format are considered.
-2. **Sampling**: A random sample of files is analyzed to detect:
+2. **Sampling**: Up to eight files are selected evenly from the sorted archive to detect:
    - Expected key presence (`ts`, `ms_played`, `spotify_track_uri`, etc.)
    - Track URI validity (entries without `spotify_track_uri` are flagged as skipped)
    - Timestamp validity and timespan coverage
-3. **Schema Validation**: Entries missing critical fields are skipped during import, not rejected.
+3. **Schema Validation**: Every file is parsed before writes begin. Invalid records are reported and valid plays are imported.
 
 ### Mode Recommendations
 
@@ -213,7 +213,7 @@ Fields are normalized to expected types with fallback defaults:
 |-------|---|---|
 | `ms_played` | `int` | `0` |
 | `skipped` | `bool` → `0/1` | `0` |
-| `ts` | `str` (ISO 8601) | Stored as-is; invalid entries may be skipped at query time |
+| `ts` | `str` (ISO 8601) | Invalid timestamps are rejected during import |
 
 **Example:**
 ```python
@@ -234,7 +234,7 @@ if not track_uri:
 **Skipped Entries:**
 - Missing `spotify_track_uri`
 - Missing `ts` (timestamp)
-- Missing track metadata
+- Invalid types or invalid Unicode in supplied track metadata. Optional names may be missing.
 
 These are counted and reported to the user but do not fail the import.
 
@@ -313,7 +313,7 @@ INSERT OR IGNORE INTO plays (...) VALUES (...)
 
 Spoolify uses SQLite for local data storage:
 
-- Single file database: `spoolify.db` (configurable via `SPOOLIFY_DB_FILE`).
+- Each account uses data/<username>/spoolify.db by default. The auth.db file stores accounts and sessions.
 - No server process; direct file access.
 - All queries use parameterized statements (no SQL injection risk).
 
@@ -480,21 +480,13 @@ During ZIP extraction, files are temporarily stored on disk in a secure temp dir
 - Use a system temp directory on an encrypted volume.
 - Consider using `TMPDIR` environment variable to redirect temp location.
 
-### 4. No Input Sanitization for Display
+### 4. Frontend and API access
 
-User-provided data (artist name, track name) is displayed in output but not HTML-escaped. If using Spoolify output in web contexts, XSS is possible.
+The bundled UI escapes imported names and uses a same-origin CSP. Third-party clients must handle JSON strings as untrusted text. The server rejects cross-origin browser writes and disables API documentation and the schema by default.
 
-**Mitigation:**
-- This is a CLI/backend tool; frontend (if used) should escape output.
-- API responses are JSON; client is responsible for safe rendering.
+### 5. Legacy timestamps
 
-### 5. Timestamp Parsing
-
-Timestamps are stored and sorted as strings (ISO 8601 format). Malformed timestamps may break analytics.
-
-**Mitigation:**
-- Spotify's export format is standardized; malformed timestamps are rare.
-- Entries with unparseable timestamps are handled gracefully (null comparison safe).
+Time-based analytics exclude unusable timestamps in older databases and report their count. The repair CLI can move affected rows to a reversible quarantine.
 
 ---
 
@@ -504,7 +496,7 @@ If you are deploying Spoolify in a production or shared environment:
 
 - [ ] **Database File Permissions**: Restrict read/write to intended users only.
 - [ ] **Encrypted Storage**: Store `spoolify.db` on an encrypted filesystem.
-- [ ] **Environment Variables**: Use `.env` file (or secure secrets manager) for `SPOOLIFY_DB_FILE`.
+- [ ] **Environment Variables**: Protect the data directory and enable Secure cookies for HTTPS.
 - [ ] **Temporary Directory**: Ensure `/tmp` or `%TEMP%` is on an encrypted volume or secure.
 - [ ] **Input Archives**: Validate ZIP files are from trusted sources before importing.
 - [ ] **Output Sanitization**: If exposing analytics via web interface, escape/sanitize HTML output.

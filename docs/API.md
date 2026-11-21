@@ -1,63 +1,23 @@
-# Spoolify FastAPI Service (Phase 6)
+# Spoolify API
 
-## Overview
+The FastAPI service provides archive onboarding, local accounts and analytics backed by each account?s SQLite database. The browser uses the same APIs.
 
-The FastAPI service provides a lightweight, read-only REST API to access Spoolify analytics. It reuses all existing query logic from the CLI and exposes it as JSON endpoints.
+## Run locally
 
-**Key features:**
-- Zero authentication (internal use only)
-- Read-only access to analytics
-- Full Swagger/OpenAPI documentation
-- Graceful error handling
-- Simple JSON response models
+Use Python 3.12 and the runtime lockfile.
 
-## Installation
-
-### Prerequisites
-- Python 3.8+
-- FastAPI and uvicorn
-
-### Install Dependencies
-
-```bash
-pip install fastapi uvicorn python-multipart
-```
-
-Or with optional dotenv support:
-
-```bash
-pip install fastapi uvicorn python-dotenv
-```
-
-## Running the API
-
-### Start the API server
-
-```bash
-# Using entrypoint.py (recommended)
+```sh
+python -m pip install --require-hashes -r requirements.txt
 python entrypoint.py serve
-
-# Or directly with uvicorn
-uvicorn api:app --host 0.0.0.0 --port 8000
-
-# Or directly with Python
-python api.py
 ```
 
-The API will be available at `http://localhost:8000`
+The standalone server listens on `127.0.0.1:8000` by default. Set `SPOOLIFY_API_HOST` and `SPOOLIFY_API_PORT` to change the listener. Set `SPOOLIFY_DATA_DIR` to change the default data root, `data/`. For Compose, HTTPS and backup configuration, see the [operations runbook](OPERATIONS.md).
 
-### Environment Variables
+## Authentication
 
-Configure the API with standard Spoolify environment variables:
+Analytics and import endpoints require a Spoolify session. On first run open `/setup` with the deployment?s setup token, or provision an account from the CLI. `POST /auth/login` accepts JSON with `username` and `password` and sets an HttpOnly session cookie. Keep the cookie in a private client cookie jar. `GET /auth/me` returns the signed-in username. `POST /auth/logout` revokes the current session and `POST /auth/logout-all` revokes every session for the account.
 
-```bash
-# Database file location (default: spoolify.db in project root)
-export SPOOLIFY_DB_FILE=/path/to/spotify.db
-
-# API host and port (optional)
-export SPOOLIFY_API_HOST=0.0.0.0
-export SPOOLIFY_API_PORT=8000
-```
+The browser must send state-changing requests from the same origin. When using a proxy, use HTTPS with `SPOOLIFY_COOKIE_SECURE=1` and preserve the public Host header.
 
 ## API Endpoints
 
@@ -81,13 +41,13 @@ Serves the user-facing listening dashboard hub after onboarding/import.
 GET /health
 ```
 
-Returns server status and database connectivity.
+Reports that the HTTP service is responding.
 
 **Response:**
 ```json
 {
   "status": "healthy",
-  "message": "Spoolify API is running and database is accessible"
+  "message": "Spoolify API is running"
 }
 ```
 
@@ -203,9 +163,9 @@ GET /top-artists?limit=10
     "schema_version": "2.0.0"
   },
   "data": [
-    {"name": "Eminem", "minutes": 4186},
-    {"name": "The Smiths", "minutes": 3117},
-    {"name": "Skepta", "minutes": 2863}
+    {"name": "Eminem", "minutes": 4186, "plays": 1140},
+    {"name": "The Smiths", "minutes": 3117, "plays": 930},
+    {"name": "Skepta", "minutes": 2863, "plays": 820}
   ]
 }
 ```
@@ -498,7 +458,7 @@ Mode intent in ZIP-only operation:
 
 ## Interactive Documentation
 
-FastAPI automatically generates interactive API documentation:
+Interactive API documentation and the OpenAPI JSON schema are disabled by default. Set `SPOOLIFY_API_DOCS=1` for local development.
 
 - **Swagger UI:** http://localhost:8000/docs
 - **ReDoc:** http://localhost:8000/redoc
@@ -510,100 +470,39 @@ Use these interfaces to test endpoints live in your browser.
 The API gracefully handles errors with descriptive HTTP status codes:
 
 - `200 OK`: Successful request
+- `401 Unauthorized`: Missing or revoked session
+- `403 Forbidden`: Cross-origin browser write rejected
+- `429 Too Many Requests`: Sign-in rate limited
 - `404 Not Found`: Requested resource not available (e.g., invalid year for wrapped)
 - `500 Internal Server Error`: Database or server error
 
 **Error Response:**
 ```json
 {
-  "detail": "Database error: unable to connect"
+  "detail": "Internal server error"
 }
 ```
 
-## Code Architecture
+## Code architecture
 
-### Module Layout
+- `entrypoint.py` starts the API and provides account, backup and recovery commands.
+- `auth.py` and `throttle.py` handle local accounts, signed sessions and sign-in limits.
+- `api.py` authorises requests and uses `db.py` for per-account SQLite access.
+- `importer.py` validates records and applies deduplicated inserts.
+- `query_data.py` supplies shared analytics to the API and CLI.
 
-```
-entrypoint.py      # Main entry point (routes to CLI or API)
-main.py            # CLI interface (unchanged)
-api.py             # FastAPI app and endpoints
-query_data.py      # Data retrieval functions (reused by API)
-queries.py         # Analytics logic (shared source of truth)
-db.py              # Database connection and schema
-importer.py        # Import logic (unchanged)
-```
+## Test the API
 
-### Design Decisions
+Use the following commands with a disposable account. `COOKIES` points to a private cookie file in the test directory.
 
-**1. No refactor of queries.py** (except where already returning data)
-   - Existing `get_wrapped()`, `get_yearly_trend()`, `get_listening_profile()` already return data
-   - Created `query_data.py` with new getter functions to avoid breaking CLI
-
-**2. Pydantic models are minimal**
-   - Only used for response validation and documentation
-   - Avoids over-engineering the API
-
-**3. Single connection per request**
-   - Each request creates a new SQLite connection
-   - Simple, thread-safe, no connection pooling needed for read-only workload
-
-**4. No authentication or rate limiting**
-   - Designed for internal/trusted use only
-   - Future Docker image can add reverse proxy auth if needed
-
-**5. Reusable entry point**
-   - `entrypoint.py` can route to CLI or API mode
-   - Supports future single-Docker-image deployment with `CMD ["python", "entrypoint.py", "serve"]`
-
-## Testing the API
-
-### Test with curl
-
-```bash
-# Health check
-curl http://localhost:8000/health
-
-# Dashboard summary payload (used by /dashboard)
-curl http://localhost:8000/dashboard-summary
-
-# Get stats (raw JSON analytics)
-curl http://localhost:8000/stats
-
-# Get top artists (limit to 5)
-curl "http://localhost:8000/top-artists?limit=5"
-
-# Get wrapped for specific year
-curl "http://localhost:8000/wrapped?year=2019"
+```sh
+curl --fail http://127.0.0.1:8000/health
+curl --fail --cookie-jar "$COOKIES" --header 'Content-Type: application/json' \
+  --data '{"username":"releasecheck","password":"synthetic-password-only"}' \
+  http://127.0.0.1:8000/auth/login
+curl --fail --cookie "$COOKIES" http://127.0.0.1:8000/dashboard-summary
+curl --fail --cookie "$COOKIES" 'http://127.0.0.1:8000/top-artists?limit=5'
+curl --fail --cookie "$COOKIES" 'http://127.0.0.1:8000/api/wrapped?year=2024'
 ```
 
-### Test with Python
-
-```python
-import requests
-
-dashboard = requests.get("http://localhost:8000/dashboard-summary").json()
-stats = requests.get("http://localhost:8000/stats").json()
-
-print(dashboard["meta"], stats["meta"])
-```
-## Performance Notes
-
-- All endpoints query the SQLite database directly
-- Database indexes are used (see `db.py`)
-- Queries are deterministic (no randomness)
-- Response times depend on database size and query complexity
-- For production, consider caching responses or adding a connection pool
-
-## Future Enhancements
-
-- Add caching (e.g., Redis)
-- Add pagination for large result sets
-- Add filtering options (date ranges, artist names, etc.)
-- Add export formats (CSV, etc.)
-- Add WebSocket endpoints for live updates (if needed)
-
----
-
-For more information, see the main [README.md](../README.md) and [ROADMAP.md](../ROADMAP.md).
-
+The Wrapped endpoint requires an imported year. See the [release checklist](RELEASE.md) for the synthetic archive workflow and [roadmap](../ROADMAP.md) for planned features.

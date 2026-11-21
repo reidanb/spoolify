@@ -93,15 +93,10 @@
 ---
 
 ## Phase 8 — Docker Runtime
-- Single container for API + sync worker runtime
-- Persistent SQLite volume mount
-- Config via env vars
-- Clean startup modes for:
-  - import-only workflows
-  - API service
-  - long-running sync service
-- Simple docker run / docker compose flow
-- Stable local deployment story before adding more product surface
+- The API, browser archive workflow and import CLI are implemented in one image.
+- Compose mounts persistent SQLite data and reads configuration from environment variables.
+- Linux container lifecycle verification is a release gate. See [RELEASE.md](docs/RELEASE.md).
+- The Spotify sync worker is deferred to the account connection and synchronisation phases.
 
 ---
 
