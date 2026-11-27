@@ -54,6 +54,16 @@
 
       <!-- Tab: Overview -->
       <section id="overview-tab" class="dashboard-tab active">
+        <aside id="archive-reminder" class="archive-reminder" hidden>
+          <p id="archive-reminder-text"></p>
+          <div class="archive-reminder-actions">
+            <a href="https://www.spotify.com/account/privacy/" target="_blank" rel="noopener noreferrer">Request your archive</a>
+            <a href="/?import=1">Import ZIP</a>
+            <button type="button" class="btn btn-sm btn-ghost" data-archive-action="snooze">Snooze 30 days</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-archive-action="dismiss">Dismiss</button>
+          </div>
+        </aside>
+        <p id="archive-reminder-feedback" class="archive-feedback" role="status" hidden></p>
         <section class="section-group">
           <div class="section-heading">
             <h2>Archive Snapshot</h2>
@@ -97,6 +107,18 @@
             <div class="metric-sub" id="metric-primary-pct">—</div>
           </div>
         </div>
+          <details id="spotify-sync-details" hidden>
+            <summary>Data quality and archive</summary>
+            <p id="archive-coverage"></p>
+            <p id="archive-reconciled"></p>
+            <p id="archive-provisional"></p>
+            <p>In <a href="https://www.spotify.com/account/privacy/" target="_blank" rel="noopener noreferrer">Spotify Account Privacy</a>,
+              open Download your data and select Extended Streaming History. When Spotify sends the ZIP, <a href="/?import=1">import it here</a>.
+              Refresh it about every four months to backfill plays and correct live estimates.</p>
+            <p id="duration-provenance" hidden></p>
+            <p id="spotify-sync-status"></p>
+            <p id="listening-uncertainty" hidden></p>
+          </details>
         </section>
 
         <section class="section-group">
@@ -301,6 +323,6 @@
 
   <script src="/frontend/vendor/chart.umd.js"></script>
   <script src="/frontend/html.js"></script>
-  <script src="/frontend/dashboard.js?v=7"></script>
+  <script src="/frontend/dashboard.js?v=10"></script>
 </body>
 </html>

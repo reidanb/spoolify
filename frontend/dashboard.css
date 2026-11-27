@@ -1105,3 +1105,16 @@ body.dark-mode .wrapped-cta-panel {
     padding: 0.5rem 0.25rem;
   }
 }
+
+.archive-reminder {
+  margin-bottom: 1rem;
+  padding: .75rem 1rem;
+  border: 1px solid var(--border, #c8bddd);
+  border-radius: .75rem;
+}
+.archive-reminder p,
+.archive-feedback { margin: 0 0 .45rem; }
+.archive-reminder-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .9rem; }
+#spotify-sync-details { margin-top: .75rem; }
+#spotify-sync-details summary { cursor: pointer; }
+#spotify-sync-details p { margin: .5rem 0; }

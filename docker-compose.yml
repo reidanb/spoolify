@@ -22,3 +22,38 @@ services:
     init: true
     stop_grace_period: 60s
     restart: unless-stopped
+
+  spotify-sync:
+    profiles: [spotify]
+    build: .
+    command: ["python", "spotify_sync.py", "run"]
+    environment:
+      SPOOLIFY_DATA_DIR: /app/data
+      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
+      SPOOLIFY_SPOTIFY_USER: ${SPOOLIFY_SPOTIFY_USER:-}
+      SPOOLIFY_SPOTIFY_EXPECTED_ACCOUNT: ${SPOOLIFY_SPOTIFY_EXPECTED_ACCOUNT:-}
+      SPOOLIFY_SPOTIFY_INTERVAL: ${SPOOLIFY_SPOTIFY_INTERVAL:-600}
+      SPOOLIFY_SPOTIFY_ACTIVE: ${SPOOLIFY_SPOTIFY_ACTIVE:-15}
+      SPOOLIFY_SPOTIFY_NEAR_END: ${SPOOLIFY_SPOTIFY_NEAR_END:-5}
+      SPOOLIFY_SPOTIFY_PAUSED: ${SPOOLIFY_SPOTIFY_PAUSED:-30}
+      SPOOLIFY_SPOTIFY_IDLE_MIN: ${SPOOLIFY_SPOTIFY_IDLE_MIN:-60}
+      SPOOLIFY_SPOTIFY_IDLE_MAX: ${SPOOLIFY_SPOTIFY_IDLE_MAX:-120}
+      SPOOLIFY_SPOTIFY_END_WINDOW: ${SPOOLIFY_SPOTIFY_END_WINDOW:-25}
+      SPOOLIFY_SPOTIFY_RESUME_PROBE: ${SPOOLIFY_SPOTIFY_RESUME_PROBE:-10}
+      SPOOLIFY_SPOTIFY_RESUME_WINDOW: ${SPOOLIFY_SPOTIFY_RESUME_WINDOW:-0}
+    volumes:
+      - ./data:/app/data
+      - spotify-state:/app/spotify-state
+    mem_limit: 128m
+    pids_limit: 32
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+
+volumes:
+  spotify-state:

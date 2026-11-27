@@ -3,6 +3,8 @@ import re
 import sqlite3
 import os
 
+from playback import initialize_playback
+
 try:
     from dotenv import load_dotenv
     load_dotenv()
@@ -70,3 +72,4 @@ def init_db(conn):
     conn.execute("CREATE INDEX IF NOT EXISTS idx_artist ON plays(artist_name);")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_track ON plays(track_name);")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_ts ON plays(ts);")
+    initialize_playback(conn)

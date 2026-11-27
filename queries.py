@@ -19,8 +19,8 @@ def print_stats(conn):
     cur = conn.cursor()
 
     cur.execute('''
-        SELECT artist_name, SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT artist_name, COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         WHERE artist_name IS NOT NULL
         GROUP BY artist_name
         ORDER BY minutes DESC
@@ -29,8 +29,8 @@ def print_stats(conn):
     top_artists = cur.fetchall()
 
     cur.execute('''
-        SELECT track_name, artist_name, SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT track_name, artist_name, COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         WHERE track_name IS NOT NULL AND artist_name IS NOT NULL
         GROUP BY track_name, artist_name
         ORDER BY minutes DESC
@@ -38,12 +38,12 @@ def print_stats(conn):
     ''')
     top_tracks = cur.fetchall()
 
-    cur.execute('SELECT SUM(ms_played) FROM plays')
+    cur.execute('SELECT COALESCE(SUM(ms_played), 0) FROM listening_plays')
     total_ms = cur.fetchone()[0] or 0
     total_minutes = total_ms // 60000
     total_hours = total_minutes / 60
 
-    cur.execute('SELECT COUNT(*) FROM plays')
+    cur.execute('SELECT COUNT(*) FROM listening_plays')
     play_count = cur.fetchone()[0]
 
     print("\n===== Spotify Listening Stats =====\n")
@@ -60,8 +60,8 @@ def print_stats(conn):
 
     print("\nMonthly Listening Stats:")
     cur.execute(f'''
-        SELECT substr(ts, 1, 7) AS month, COUNT(*), SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT substr(ts, 1, 7) AS month, COUNT(*), COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         WHERE {VALID_TS_SQL}
         GROUP BY month
         ORDER BY month
@@ -76,8 +76,8 @@ def print_stats(conn):
 
     print("\nYearly Listening Summary:")
     cur.execute(f'''
-        SELECT substr(ts, 1, 4) AS year, COUNT(*), SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT substr(ts, 1, 4) AS year, COUNT(*), COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         WHERE {VALID_TS_SQL}
         GROUP BY year
         ORDER BY year
@@ -92,8 +92,8 @@ def print_stats(conn):
 
     print("\nHour-of-Day Listening Patterns:")
     cur.execute(f'''
-        SELECT CAST(strftime('%H', ts) AS INTEGER) AS hour, COUNT(*), SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT CAST(strftime('%H', ts) AS INTEGER) AS hour, COUNT(*), COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         WHERE {VALID_TS_SQL}
         GROUP BY hour
         ORDER BY hour
@@ -110,8 +110,8 @@ def print_stats(conn):
 def print_top_artists(conn):
     cur = conn.cursor()
     cur.execute('''
-        SELECT artist_name, SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT artist_name, COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         WHERE artist_name IS NOT NULL
         GROUP BY artist_name
         ORDER BY minutes DESC
@@ -127,8 +127,8 @@ def print_top_artists(conn):
 def print_top_tracks(conn):
     cur = conn.cursor()
     cur.execute('''
-        SELECT track_name, artist_name, SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT track_name, artist_name, COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         WHERE track_name IS NOT NULL AND artist_name IS NOT NULL
         GROUP BY track_name, artist_name
         ORDER BY minutes DESC
@@ -144,8 +144,8 @@ def print_top_tracks(conn):
 def print_monthly(conn):
     cur = conn.cursor()
     cur.execute(f'''
-        SELECT substr(ts, 1, 7) AS month, COUNT(*), SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT substr(ts, 1, 7) AS month, COUNT(*), COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         WHERE {VALID_TS_SQL}
         GROUP BY month
         ORDER BY month
@@ -163,8 +163,8 @@ def print_monthly(conn):
 def print_yearly(conn):
     cur = conn.cursor()
     cur.execute(f'''
-        SELECT substr(ts, 1, 4) AS year, COUNT(*), SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT substr(ts, 1, 4) AS year, COUNT(*), COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         WHERE {VALID_TS_SQL}
         GROUP BY year
         ORDER BY year
@@ -182,8 +182,8 @@ def print_yearly(conn):
 def print_hourly(conn):
     cur = conn.cursor()
     cur.execute(f'''
-        SELECT CAST(strftime('%H', ts) AS INTEGER) AS hour, COUNT(*), SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT CAST(strftime('%H', ts) AS INTEGER) AS hour, COUNT(*), COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         WHERE {VALID_TS_SQL}
         GROUP BY hour
         ORDER BY hour

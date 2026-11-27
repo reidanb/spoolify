@@ -255,8 +255,8 @@ function renderDiversity(div, totalPlays) {
 function renderSkip(skip) {
   document.getElementById("skip-content").innerHTML=`
     <div style="margin-bottom:.75rem">
-      <div class="stat-val gpi" style="font-size:2rem">${num(skip.skip_rate)}%</div>
-      <div class="stat-lbl">of plays logged as skipped</div>
+      <div class="stat-val gpi" style="font-size:2rem">${skip.skip_rate == null ? "—" : `${num(skip.skip_rate)}%`}</div>
+      <div class="stat-lbl">of plays with known skip status</div>
       <div style="font-size:.75rem;color:var(--muted);margin-top:.4rem;line-height:1.4">Includes shuffle and autoplay tracks Spotify marked as skipped before completion.</div>
     </div>`;
   const skippedItems=(skip.most_skipped_tracks||[]).map(item=>({...item,minutes:item.skips}));
@@ -313,18 +313,27 @@ function render(data) {
   // Hero
   document.getElementById("hero-year").textContent=data.year;
   const hrs=Math.round(data.total_minutes/60);
+  const allUnknown = data.duration_quality?.unknown_plays > 0 && data.duration_quality.unknown_plays === data.total_plays;
   document.getElementById("hero-tag").textContent=
-    `${hrs.toLocaleString()} hours from ${data.total_plays.toLocaleString()} plays`;
+        (allUnknown ? `${data.total_plays.toLocaleString()} plays · listening time unavailable` :
+      `${hrs.toLocaleString()} hours from ${data.total_plays.toLocaleString()} plays`) +
+    (data.duration_quality?.estimated_ms ? " · includes estimated listening time" : "");
+  const quality = data.duration_quality;
+  if (quality && (quality.estimated_ms || quality.unknown_plays)) {
+    document.getElementById("s-hours").title =
+      `${Math.round(quality.recorded_ms / 60000)} recorded minutes, ${Math.round(quality.estimated_ms / 60000)} estimated minutes` +
+      (quality.unknown_plays ? `, ${quality.unknown_plays} plays without duration` : "");
+  }
 
   // Key stats
-  document.getElementById("s-hours").textContent=hrs.toLocaleString();
+  document.getElementById("s-hours").textContent=allUnknown ? "—" : hrs.toLocaleString();
   document.getElementById("s-plays").textContent=data.total_plays.toLocaleString();
   document.getElementById("s-month").textContent=fmtMonth(data.peak_month);
   const utcPeak=utcPeakHour(data.hourly_minutes||[]);
   document.getElementById("s-hour").textContent=fmtHour(utcPeak);
   document.getElementById("s-streak").textContent=(data.streaks?.longest||0)+" days";
   document.getElementById("s-active").textContent=(data.streaks?.active_days||0).toLocaleString()+" days";
-  document.getElementById("s-skip").textContent=(data.skip_stats?.skip_rate||0)+"%";
+  document.getElementById("s-skip").textContent=data.skip_stats?.skip_rate == null ? "—" : data.skip_stats.skip_rate+"%";
   document.getElementById("s-uartists").textContent=(data.diversity?.unique_artists||0).toLocaleString();
 
   // Lists

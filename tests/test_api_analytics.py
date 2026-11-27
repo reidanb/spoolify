@@ -7,11 +7,15 @@ existing behaviour; the planned timezone work (C-10) will change the affected
 expectations deliberately.
 """
 
+from contextlib import closing
 from datetime import datetime
 
 import pytest
 
+from db import get_connection
 from factories import sample_history
+from playback import Observation, set_status, store_observation, utc_ms
+from spotify_sync import played_track, prepare_database, store_events
 
 
 @pytest.fixture
@@ -165,3 +169,65 @@ class TestEmptyAccount:
         response = bob.get("/api/wrapped")
         assert response.status_code == 404
         assert response.json() == {"detail": "No data available"}
+
+
+def test_live_duration_quality_in_dashboard_and_wrapped_is_account_scoped(alice, signed_in):
+    start = int(datetime.fromisoformat("2023-08-01T00:00:00+00:00").timestamp() * 1000)
+    with closing(get_connection("alice")) as conn:
+        prepare_database(conn)
+        for seconds in range(0, 61, 15):
+            store_observation(conn, Observation(start + seconds * 1000, "playing", 15000,
+                                               "dev", "spotify:track:estimated", "Active song", progress_ms=seconds * 1000))
+        store_events(conn, [played_track({"played_at": "2023-08-01T00:02:00Z", "track": {"uri": "spotify:track:unknown"}})])
+        with conn:
+            set_status(conn, heartbeat=utc_ms(), worker_state="running")
+
+    overview = _data(alice.get("/dashboard-summary"))
+    assert overview["totals"]["total_minutes_exact"] == 27
+    assert overview["duration_quality"] == {"recorded_ms": 1_560_000, "estimated_ms": 60_000, "unknown_plays": 1}
+    assert overview["spotify_sync"]["worker_health"] == "running"
+    august = _data(alice.get("/dashboard-summary-filtered?start=2023-08&end=2023-08"))["summary"]
+    assert august["duration_quality"] == {"recorded_ms": 0, "estimated_ms": 60_000, "unknown_plays": 1}
+    wrapped = _data(alice.get("/api/wrapped?year=2023"))
+    assert wrapped["total_minutes"] == 15
+    assert wrapped["duration_quality"] == {"recorded_ms": 840_000, "estimated_ms": 60_000, "unknown_plays": 1}
+    assert wrapped["skip_stats"]["skip_rate"] == 25.0
+
+    bob = signed_in("bob")
+    other = _data(bob.get("/dashboard-summary"))
+    assert not other["spotify_sync"].get("heartbeat")
+    assert other["duration_quality"]["estimated_ms"] == 0
+
+def test_archive_reminder_is_account_specific_and_import_tracks_coverage(signed_in, import_zip, monkeypatch):
+    from archive_refresh import DAY_MS
+    from factories import entry
+
+    now = 1_800_000_000_000
+    monkeypatch.setattr("archive_refresh.utc_ms", lambda: now)
+    alice = signed_in("alice")
+    bob = signed_in("bob")
+    before = _data(alice.get("/dashboard-summary"))["archive_status"]
+    assert before["covered_until_ms"] is None
+    assert before["show_reminder"] is True
+    snoozed = _data(alice.post("/archive-reminder", json={"action": "snooze"}))
+    assert snoozed["hidden_until_ms"] == now + 30 * DAY_MS and not snoozed["show_reminder"]
+    assert _data(bob.get("/dashboard-summary"))["archive_status"]["show_reminder"] is True
+
+    history = {"Streaming_History_Audio_2026_0.json": [entry("2026-12-15T09:00:00Z", uri="spotify:track:one"), {
+        "ts": "2026-12-21T11:00:00Z", "spotify_episode_uri": "spotify:episode:example",
+    }]}
+    response = import_zip(alice, history)
+    assert response.status_code == 200, response.text
+    status = _data(alice.get("/dashboard-summary"))["archive_status"]
+    expected = int(datetime.fromisoformat("2026-12-21T11:00:00+00:00").timestamp() * 1000)
+    assert status["covered_until_ms"] == expected
+    assert status["last_import_ms"] == status["last_reconciled_ms"] == now
+    assert status["hidden_until_ms"] is None and not status["show_reminder"]
+    assert status["refresh_due_ms"] == expected + 120 * DAY_MS
+
+    dismissed = _data(alice.post("/archive-reminder", json={"action": "dismiss"}))
+    assert dismissed["hidden_until_ms"] == now + 120 * DAY_MS
+    assert import_zip(alice, history).status_code == 200
+    after = _data(alice.get("/dashboard-summary"))["archive_status"]
+    assert after["covered_until_ms"] == expected and after["hidden_until_ms"] == dismissed["hidden_until_ms"]
+    assert _data(bob.get("/dashboard-summary"))["archive_status"]["covered_until_ms"] is None

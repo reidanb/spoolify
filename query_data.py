@@ -6,6 +6,7 @@ These are reused by both CLI and API layers.
 import re
 from datetime import date
 from integrity import VALID_TS_SQL
+from playback import duration_breakdown
 
 _MONTH_RE = re.compile(r'(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])')
 
@@ -59,8 +60,8 @@ def get_top_artists(conn, limit=10, *, include_plays=False):
     cur = conn.cursor()
     play_count = ', COUNT(*) AS plays' if include_plays else ''
     cur.execute(f'''
-        SELECT artist_name, SUM(ms_played) / 60000 AS minutes{play_count}
-        FROM plays
+        SELECT artist_name, COALESCE(SUM(ms_played), 0) / 60000 AS minutes{play_count}
+        FROM listening_plays
         WHERE artist_name IS NOT NULL
         GROUP BY artist_name
         ORDER BY minutes DESC, artist_name
@@ -73,8 +74,8 @@ def get_top_tracks(conn, limit=10):
     """Returns top tracks by listening time."""
     cur = conn.cursor()
     cur.execute('''
-        SELECT track_name, artist_name, SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT track_name, artist_name, COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         WHERE track_name IS NOT NULL AND artist_name IS NOT NULL
         GROUP BY track_name, artist_name
         ORDER BY minutes DESC
@@ -87,8 +88,8 @@ def get_monthly_stats(conn):
     """Returns monthly listening stats."""
     cur = conn.cursor()
     cur.execute(f'''
-        SELECT substr(ts, 1, 7) AS month, COUNT(*) AS plays, SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT substr(ts, 1, 7) AS month, COUNT(*) AS plays, COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         WHERE {VALID_TS_SQL}
         GROUP BY month
         ORDER BY month
@@ -100,8 +101,8 @@ def get_yearly_stats(conn):
     """Returns yearly listening stats."""
     cur = conn.cursor()
     cur.execute(f'''
-        SELECT substr(ts, 1, 4) AS year, COUNT(*) AS plays, SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT substr(ts, 1, 4) AS year, COUNT(*) AS plays, COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         WHERE {VALID_TS_SQL}
         GROUP BY year
         ORDER BY year
@@ -113,8 +114,8 @@ def get_hourly_stats(conn):
     """Returns hour-of-day listening stats."""
     cur = conn.cursor()
     cur.execute(f'''
-        SELECT CAST(strftime('%H', ts) AS INTEGER) AS hour, COUNT(*) AS plays, SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT CAST(strftime('%H', ts) AS INTEGER) AS hour, COUNT(*) AS plays, COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         WHERE {VALID_TS_SQL}
         GROUP BY hour
         ORDER BY hour
@@ -125,13 +126,13 @@ def get_hourly_stats(conn):
 def get_overall_stats(conn):
     """Returns overall listening statistics."""
     cur = conn.cursor()
-    cur.execute('SELECT SUM(ms_played) FROM plays')
+    cur.execute('SELECT COALESCE(SUM(ms_played), 0) FROM listening_plays')
     total_ms = cur.fetchone()[0] or 0
     total_minutes = int(total_ms // 60000)
     total_minutes_exact = total_ms / 60000.0
     total_hours = total_minutes / 60
 
-    cur.execute('SELECT COUNT(*) FROM plays')
+    cur.execute('SELECT COUNT(*) FROM listening_plays')
     total_plays = cur.fetchone()[0]
 
     return {
@@ -154,8 +155,8 @@ def get_listening_profile_data(conn):
     bucket_labels = [b[2] for b in buckets]
     bucket_minutes = {label: 0 for label in bucket_labels}
     cur.execute(f'''
-        SELECT CAST(strftime('%H', ts) AS INTEGER) AS hour, SUM(ms_played) / 60000.0 AS minutes
-        FROM plays
+        SELECT CAST(strftime('%H', ts) AS INTEGER) AS hour, COALESCE(SUM(ms_played), 0) / 60000.0 AS minutes
+        FROM listening_plays
         WHERE {VALID_TS_SQL}
         GROUP BY hour
     ''')
@@ -198,7 +199,7 @@ def get_listening_profile_data(conn):
 def get_unique_artist_count(conn):
     """Returns count of unique artists."""
     cur = conn.cursor()
-    cur.execute('SELECT COUNT(DISTINCT artist_name) FROM plays WHERE artist_name IS NOT NULL')
+    cur.execute('SELECT COUNT(DISTINCT artist_name) FROM listening_plays WHERE artist_name IS NOT NULL')
     return cur.fetchone()[0] or 0
 
 
@@ -207,7 +208,7 @@ def get_unique_track_count(conn):
     cur = conn.cursor()
     cur.execute('''
         SELECT COUNT(DISTINCT COALESCE(NULLIF(track_uri, ''), track_name || '||' || COALESCE(artist_name, '')))
-        FROM plays
+        FROM listening_plays
         WHERE track_name IS NOT NULL
     ''')
     return cur.fetchone()[0] or 0
@@ -216,7 +217,7 @@ def get_unique_track_count(conn):
 def get_date_range(conn):
     """Returns earliest and latest timestamps in database."""
     cur = conn.cursor()
-    cur.execute(f'SELECT MIN(ts), MAX(ts) FROM plays WHERE {VALID_TS_SQL}')
+    cur.execute(f'SELECT MIN(ts), MAX(ts) FROM listening_plays WHERE {VALID_TS_SQL}')
     min_ts, max_ts = cur.fetchone()
     return {"start": min_ts, "end": max_ts}
 
@@ -225,8 +226,8 @@ def get_peak_month(conn):
     """Returns month with most listening minutes."""
     cur = conn.cursor()
     cur.execute(f'''
-        SELECT substr(ts, 1, 7) AS month, SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT substr(ts, 1, 7) AS month, COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         WHERE {VALID_TS_SQL}
         GROUP BY month
         ORDER BY minutes DESC
@@ -241,13 +242,13 @@ def get_overall_stats_filtered(conn, start_month=None, end_month=None):
     """Returns overall listening statistics for a date range."""
     where_clause, params = _build_ts_filter(start_month, end_month, include_ts_not_null=False)
     cur = conn.cursor()
-    cur.execute(f'SELECT SUM(ms_played) FROM plays {where_clause}', params)
+    cur.execute(f'SELECT COALESCE(SUM(ms_played), 0) FROM listening_plays {where_clause}', params)
     total_ms = cur.fetchone()[0] or 0
     total_minutes = int(total_ms // 60000)
     total_minutes_exact = total_ms / 60000.0
     total_hours = total_minutes / 60
 
-    cur.execute(f'SELECT COUNT(*) FROM plays {where_clause}', params)
+    cur.execute(f'SELECT COUNT(*) FROM listening_plays {where_clause}', params)
     total_plays = cur.fetchone()[0]
 
     return {
@@ -263,7 +264,7 @@ def get_unique_artist_count_filtered(conn, start_month=None, end_month=None):
     where_clause, params = _build_ts_filter(start_month, end_month)
     where_clause = f"{where_clause} AND artist_name IS NOT NULL" if where_clause else "WHERE artist_name IS NOT NULL"
     cur = conn.cursor()
-    cur.execute(f'SELECT COUNT(DISTINCT artist_name) FROM plays {where_clause}', params)
+    cur.execute(f'SELECT COUNT(DISTINCT artist_name) FROM listening_plays {where_clause}', params)
     return cur.fetchone()[0] or 0
 
 
@@ -274,7 +275,7 @@ def get_unique_track_count_filtered(conn, start_month=None, end_month=None):
     cur = conn.cursor()
     cur.execute(f'''
         SELECT COUNT(DISTINCT COALESCE(NULLIF(track_uri, ''), track_name || '||' || COALESCE(artist_name, '')))
-        FROM plays {where_clause}
+        FROM listening_plays {where_clause}
     ''', params)
     return cur.fetchone()[0] or 0
 
@@ -284,8 +285,8 @@ def get_monthly_stats_filtered(conn, start_month=None, end_month=None):
     where_clause, params = _build_ts_filter(start_month, end_month)
     cur = conn.cursor()
     cur.execute(f'''
-        SELECT substr(ts, 1, 7) AS month, COUNT(*) AS plays, SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT substr(ts, 1, 7) AS month, COUNT(*) AS plays, COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         {where_clause}
         GROUP BY month
         ORDER BY month
@@ -298,8 +299,8 @@ def get_yearly_stats_filtered(conn, start_month=None, end_month=None):
     where_clause, params = _build_ts_filter(start_month, end_month)
     cur = conn.cursor()
     cur.execute(f'''
-        SELECT substr(ts, 1, 4) AS year, COUNT(*) AS plays, SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT substr(ts, 1, 4) AS year, COUNT(*) AS plays, COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         {where_clause}
         GROUP BY year
         ORDER BY year
@@ -312,8 +313,8 @@ def get_hourly_stats_filtered(conn, start_month=None, end_month=None):
     where_clause, params = _build_ts_filter(start_month, end_month)
     cur = conn.cursor()
     cur.execute(f'''
-        SELECT CAST(strftime('%H', ts) AS INTEGER) AS hour, COUNT(*) AS plays, SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT CAST(strftime('%H', ts) AS INTEGER) AS hour, COUNT(*) AS plays, COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         {where_clause}
         GROUP BY hour
         ORDER BY hour
@@ -327,8 +328,8 @@ def get_top_artists_filtered(conn, limit=10, start_month=None, end_month=None):
     where_clause = f"{where_clause} AND artist_name IS NOT NULL" if where_clause else "WHERE artist_name IS NOT NULL"
     cur = conn.cursor()
     cur.execute(f'''
-        SELECT artist_name, SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT artist_name, COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         {where_clause}
         GROUP BY artist_name
         ORDER BY minutes DESC
@@ -347,8 +348,8 @@ def get_top_tracks_filtered(conn, limit=10, start_month=None, end_month=None):
     )
     cur = conn.cursor()
     cur.execute(f'''
-        SELECT track_name, artist_name, SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT track_name, artist_name, COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         {where_clause}
         GROUP BY track_name, artist_name
         ORDER BY minutes DESC
@@ -361,7 +362,7 @@ def get_date_range_filtered(conn, start_month=None, end_month=None):
     """Returns earliest and latest timestamps for a date range."""
     where_clause, params = _build_ts_filter(start_month, end_month)
     cur = conn.cursor()
-    cur.execute(f'SELECT MIN(ts), MAX(ts) FROM plays {where_clause}', params)
+    cur.execute(f'SELECT MIN(ts), MAX(ts) FROM listening_plays {where_clause}', params)
     min_ts, max_ts = cur.fetchone()
     return {"start": min_ts, "end": max_ts}
 
@@ -371,8 +372,8 @@ def get_peak_month_filtered(conn, start_month=None, end_month=None):
     where_clause, params = _build_ts_filter(start_month, end_month)
     cur = conn.cursor()
     cur.execute(f'''
-        SELECT substr(ts, 1, 7) AS month, SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT substr(ts, 1, 7) AS month, COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         {where_clause}
         GROUP BY month
         ORDER BY minutes DESC
@@ -400,8 +401,8 @@ def _is_partial_year(year_data: dict, sorted_years: list) -> bool:
 
 def _heatmap(cur, year_str):
     cur.execute(f'''
-        SELECT DATE(ts) AS day, SUM(ms_played)/60000 AS minutes, COUNT(*) AS plays
-        FROM plays WHERE substr(ts,1,4)=? AND {VALID_TS_SQL}
+        SELECT DATE(ts) AS day, COALESCE(SUM(ms_played), 0)/60000 AS minutes, COUNT(*) AS plays
+        FROM listening_plays WHERE substr(ts,1,4)=? AND {VALID_TS_SQL}
         GROUP BY day ORDER BY day
     ''', (year_str,))
     return [{"date": d, "minutes": int(m), "plays": p} for d, m, p in cur.fetchall()]
@@ -429,8 +430,8 @@ def _most_active_day(heatmap_rows):
 def _monthly_trend(cur, year_str):
     cur.execute(f'''
         SELECT CAST(substr(ts,6,2) AS INTEGER) AS month,
-               SUM(ms_played)/60000 AS minutes, COUNT(*) AS plays
-        FROM plays WHERE substr(ts,1,4)=? AND {VALID_TS_SQL}
+               COALESCE(SUM(ms_played), 0)/60000 AS minutes, COUNT(*) AS plays
+        FROM listening_plays WHERE substr(ts,1,4)=? AND {VALID_TS_SQL}
         GROUP BY month ORDER BY month
     ''', (year_str,))
     return [{"month": m, "minutes": int(min_), "plays": p} for m, min_, p in cur.fetchall()]
@@ -439,8 +440,8 @@ def _monthly_trend(cur, year_str):
 def _weekday_data(cur, year_str):
     cur.execute(f'''
         SELECT CAST(strftime('%w', ts) AS INTEGER) AS dow,
-               SUM(ms_played)/60000 AS minutes, COUNT(*) AS plays
-        FROM plays WHERE substr(ts,1,4)=? AND {VALID_TS_SQL}
+               COALESCE(SUM(ms_played), 0)/60000 AS minutes, COUNT(*) AS plays
+        FROM listening_plays WHERE substr(ts,1,4)=? AND {VALID_TS_SQL}
         GROUP BY dow
     ''', (year_str,))
     labels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
@@ -453,8 +454,8 @@ def _weekday_data(cur, year_str):
 def _hourly_minutes(cur, year_str):
     cur.execute(f'''
         SELECT CAST(strftime('%H', ts) AS INTEGER) AS hour,
-               SUM(ms_played)/60000 AS minutes
-        FROM plays WHERE substr(ts,1,4)=? AND {VALID_TS_SQL}
+               COALESCE(SUM(ms_played), 0)/60000 AS minutes
+        FROM listening_plays WHERE substr(ts,1,4)=? AND {VALID_TS_SQL}
         GROUP BY hour
     ''', (year_str,))
     result = [0] * 24
@@ -465,14 +466,14 @@ def _hourly_minutes(cur, year_str):
 
 def _skip_stats(cur, year_str):
     cur.execute(f'''
-        SELECT COUNT(*), COALESCE(SUM(skipped),0)
-        FROM plays WHERE substr(ts,1,4)=? AND {VALID_TS_SQL}
+        SELECT COUNT(skipped), COALESCE(SUM(skipped),0), COUNT(*)
+        FROM listening_plays WHERE substr(ts,1,4)=? AND {VALID_TS_SQL}
     ''', (year_str,))
-    total, n_skipped = cur.fetchone()
-    skip_rate = round(n_skipped / total * 100, 1) if total > 0 else 0.0
+    total, n_skipped, all_plays = cur.fetchone()
+    skip_rate = round(n_skipped / total * 100, 1) if total > 0 else (None if all_plays else 0.0)
     cur.execute(f'''
         SELECT track_name, artist_name, COUNT(*) AS n
-        FROM plays WHERE skipped=1 AND substr(ts,1,4)=? AND {VALID_TS_SQL} AND track_name IS NOT NULL
+        FROM listening_plays WHERE skipped=1 AND substr(ts,1,4)=? AND {VALID_TS_SQL} AND track_name IS NOT NULL
         GROUP BY track_name, artist_name ORDER BY n DESC LIMIT 5
     ''', (year_str,))
     most_skipped = [{"track": t, "artist": a, "skips": n} for t, a, n in cur.fetchall()]
@@ -481,8 +482,8 @@ def _skip_stats(cur, year_str):
 
 def _top_albums(cur, year_str):
     cur.execute(f'''
-        SELECT album_name, artist_name, SUM(ms_played)/60000 AS minutes, COUNT(*) AS plays
-        FROM plays WHERE album_name IS NOT NULL AND substr(ts,1,4)=? AND {VALID_TS_SQL}
+        SELECT album_name, artist_name, COALESCE(SUM(ms_played), 0)/60000 AS minutes, COUNT(*) AS plays
+        FROM listening_plays WHERE album_name IS NOT NULL AND substr(ts,1,4)=? AND {VALID_TS_SQL}
         GROUP BY album_name, artist_name ORDER BY minutes DESC LIMIT 5
     ''', (year_str,))
     return [{"album": a, "artist": ar, "minutes": int(m), "plays": p}
@@ -492,7 +493,7 @@ def _top_albums(cur, year_str):
 def _diversity(cur, year_str):
     cur.execute(f'''
         SELECT COUNT(DISTINCT artist_name), COUNT(DISTINCT track_name), COUNT(DISTINCT album_name)
-        FROM plays WHERE substr(ts,1,4)=? AND {VALID_TS_SQL} AND track_name IS NOT NULL
+        FROM listening_plays WHERE substr(ts,1,4)=? AND {VALID_TS_SQL} AND track_name IS NOT NULL
     ''', (year_str,))
     artists, tracks, albums = cur.fetchone()
     return {"unique_artists": artists or 0, "unique_tracks": tracks or 0, "unique_albums": albums or 0}
@@ -501,7 +502,7 @@ def _diversity(cur, year_str):
 def _platform_stats(cur, year_str):
     cur.execute(f'''
         SELECT platform, COUNT(*) AS plays
-        FROM plays WHERE platform IS NOT NULL AND platform!='' AND substr(ts,1,4)=? AND {VALID_TS_SQL}
+        FROM listening_plays WHERE platform IS NOT NULL AND platform!='' AND substr(ts,1,4)=? AND {VALID_TS_SQL}
         GROUP BY platform ORDER BY plays DESC LIMIT 6
     ''', (year_str,))
     rows = cur.fetchall()
@@ -513,18 +514,18 @@ def _platform_stats(cur, year_str):
 
 def _milestones(cur, year_str):
     cur.execute(f'''
-        SELECT ts, track_name, artist_name FROM plays
+        SELECT ts, track_name, artist_name FROM listening_plays
         WHERE substr(ts,1,4)=? AND {VALID_TS_SQL} AND track_name IS NOT NULL ORDER BY ts ASC LIMIT 1
     ''', (year_str,))
     first = cur.fetchone()
     cur.execute(f'''
-        SELECT ts, track_name, artist_name FROM plays
+        SELECT ts, track_name, artist_name FROM listening_plays
         WHERE substr(ts,1,4)=? AND {VALID_TS_SQL} AND track_name IS NOT NULL ORDER BY ts DESC LIMIT 1
     ''', (year_str,))
     last = cur.fetchone()
     cur.execute(f'''
         SELECT DATE(ts) AS day, track_name, artist_name, COUNT(*) AS cnt
-        FROM plays WHERE substr(ts,1,4)=? AND {VALID_TS_SQL} AND track_name IS NOT NULL
+        FROM listening_plays WHERE substr(ts,1,4)=? AND {VALID_TS_SQL} AND track_name IS NOT NULL
         GROUP BY day, track_name, artist_name ORDER BY cnt DESC LIMIT 1
     ''', (year_str,))
     top_repeat = cur.fetchone()
@@ -545,9 +546,9 @@ def get_wrapped(conn, year=None):
     """Returns a deterministic yearly summary for the most recent complete year (or a specific year)."""
     cur = conn.cursor()
     cur.execute(f'''
-        SELECT substr(ts, 1, 4) AS year, COUNT(*) AS plays, SUM(ms_played) / 60000 AS minutes,
+        SELECT substr(ts, 1, 4) AS year, COUNT(*) AS plays, COALESCE(SUM(ms_played), 0) / 60000 AS minutes,
                COUNT(DISTINCT substr(ts, 6, 2)) AS active_months
-        FROM plays
+        FROM listening_plays
         WHERE {VALID_TS_SQL}
         GROUP BY year
         ORDER BY year
@@ -569,8 +570,8 @@ def get_wrapped(conn, year=None):
         target_year = int(year)
     stats = year_data[target_year]
     cur.execute(f'''
-        SELECT artist_name, SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT artist_name, COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         WHERE artist_name IS NOT NULL AND substr(ts, 1, 4) = ? AND {VALID_TS_SQL}
         GROUP BY artist_name
         ORDER BY minutes DESC
@@ -578,8 +579,8 @@ def get_wrapped(conn, year=None):
     ''', (str(target_year),))
     top_artists = cur.fetchall()
     cur.execute(f'''
-        SELECT track_name, artist_name, SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT track_name, artist_name, COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         WHERE track_name IS NOT NULL AND artist_name IS NOT NULL AND substr(ts, 1, 4) = ? AND {VALID_TS_SQL}
         GROUP BY track_name, artist_name
         ORDER BY minutes DESC
@@ -587,8 +588,8 @@ def get_wrapped(conn, year=None):
     ''', (str(target_year),))
     top_tracks = cur.fetchall()
     cur.execute(f'''
-        SELECT substr(ts, 6, 2) AS month, SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT substr(ts, 6, 2) AS month, COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         WHERE substr(ts, 1, 4) = ? AND {VALID_TS_SQL}
         GROUP BY month
         ORDER BY minutes DESC
@@ -596,8 +597,8 @@ def get_wrapped(conn, year=None):
     ''', (str(target_year),))
     peak_month = cur.fetchone()
     cur.execute(f'''
-        SELECT CAST(strftime('%H', ts) AS INTEGER) AS hour, SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT CAST(strftime('%H', ts) AS INTEGER) AS hour, COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         WHERE substr(ts, 1, 4) = ? AND {VALID_TS_SQL}
         GROUP BY hour
         ORDER BY minutes DESC
@@ -605,8 +606,8 @@ def get_wrapped(conn, year=None):
     ''', (str(target_year),))
     peak_hour = cur.fetchone()
     cur.execute(f'''
-        SELECT CAST(strftime('%H', ts) AS INTEGER) AS hour, SUM(ms_played) / 60000.0 AS minutes
-        FROM plays
+        SELECT CAST(strftime('%H', ts) AS INTEGER) AS hour, COALESCE(SUM(ms_played), 0) / 60000.0 AS minutes
+        FROM listening_plays
         WHERE substr(ts, 1, 4) = ? AND {VALID_TS_SQL}
         GROUP BY hour
     ''', (str(target_year),))
@@ -641,6 +642,7 @@ def get_wrapped(conn, year=None):
         "year": target_year,
         "available_years": sorted_years,
         "total_minutes": stats["minutes"],
+        "duration_quality": duration_breakdown(conn, f"{year_str}-01", f"{year_str}-12"),
         "total_plays": stats["plays"],
         "top_artists": [{"artist": a, "minutes": int(m)} for a, m in top_artists],
         "top_tracks": [{"track": t, "artist": a, "minutes": int(m)} for t, a, m in top_tracks],
@@ -668,8 +670,8 @@ def get_yearly_trend(conn):
     """
     cur = conn.cursor()
     cur.execute(f'''
-        SELECT substr(ts, 1, 4) AS year, COUNT(*) AS plays, SUM(ms_played) / 60000 AS minutes
-        FROM plays
+        SELECT substr(ts, 1, 4) AS year, COUNT(*) AS plays, COALESCE(SUM(ms_played), 0) / 60000 AS minutes
+        FROM listening_plays
         WHERE {VALID_TS_SQL}
         GROUP BY year
         ORDER BY year

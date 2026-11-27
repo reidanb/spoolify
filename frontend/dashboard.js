@@ -55,6 +55,9 @@ function switchTab(tabName) {
 }
 
 function setupEventListeners() {
+  document.querySelectorAll("[data-archive-action]").forEach((button) => {
+    button.addEventListener("click", () => postponeArchiveReminder(button));
+  });
   if (btnWrapped) {
     btnWrapped.addEventListener("click", () => {
       window.open("/wrapped", "_blank");
@@ -249,6 +252,58 @@ function updateNarrative(summary) {
   headerNarrative.textContent = `${plays} plays logged locally, with listening centered around the ${dominantPeriod}.`;
 }
 
+function renderArchiveStatus(status) {
+  const reminder = document.getElementById("archive-reminder");
+  if (!reminder || !status) return;
+  const date = (stamp) => new Date(stamp).toLocaleDateString(undefined, { timeZone: "UTC" });
+  const imported = status.last_import_ms ? date(status.last_import_ms) : "date unavailable";
+  reminder.hidden = !status.show_reminder;
+  setText("archive-reminder-text", status.covered_until_ms
+    ? "Time to refresh your Spotify archive. A new export fills gaps and corrects provisional listening time."
+    : "Import your Spotify Extended Streaming History to fill in earlier plays and recorded listening time.");
+  setText("archive-coverage", status.covered_until_ms
+    ? `Archive covers through ${date(status.covered_until_ms)} · Last import ${imported}`
+    : "No archive coverage recorded.");
+  setText("archive-reconciled", status.last_reconciled_ms
+    ? `Last archive reconciliation ${date(status.last_reconciled_ms)}`
+    : "Archive reconciliation date unavailable.");
+  setText("archive-provisional", status.provisional_from_ms
+    ? `Provisional API-derived plays ${date(status.provisional_from_ms)} – ${date(status.provisional_until_ms)}`
+    : "No provisional API-derived plays.");
+}
+
+async function postponeArchiveReminder(button) {
+  const feedback = document.getElementById("archive-reminder-feedback");
+  const buttons = [...document.querySelectorAll("[data-archive-action]")];
+  buttons.forEach((item) => { item.disabled = true; });
+  if (feedback) feedback.hidden = true;
+  try {
+    const action = button.dataset.archiveAction;
+    const result = await fetch("/archive-reminder", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action }),
+    });
+    if (!result.ok) throw new Error("Reminder update failed");
+    const { data } = await result.json();
+    if (dashboardData?.summary) dashboardData.summary.archive_status = data;
+    const active = getActiveOverviewData()?.summary;
+    if (active) active.archive_status = data;
+    renderArchiveStatus(data);
+    if (feedback) {
+      feedback.textContent = action === "snooze" ? "Archive reminder snoozed for 30 days." : "Archive reminder dismissed for this cycle.";
+      feedback.hidden = false;
+    }
+  } catch {
+    if (feedback) {
+      feedback.textContent = "Could not update the archive reminder. Please try again.";
+      feedback.hidden = false;
+    }
+  } finally {
+    buttons.forEach((item) => { item.disabled = false; });
+  }
+}
+
 function updateMetrics(summary) {
   const activeSummary = summary || getActiveOverviewData()?.summary || {};
   const totals = activeSummary.totals || {};
@@ -256,8 +311,53 @@ function updateMetrics(summary) {
   const dateRange = totals.date_range || {};
 
   setText("metric-plays", formatInteger(totals.total_plays || 0));
-  setText("metric-hours", formatInteger(Math.round(totals.total_hours || 0)));
-  setText("metric-hours-detail", "hours listened");
+  const quality = activeSummary.duration_quality || {};
+  const allUnknown = quality.unknown_plays > 0 && quality.unknown_plays === totals.total_plays;
+  setText("metric-hours", allUnknown ? "—" : formatInteger(Math.round(totals.total_hours || 0)));
+  const minutes = (ms) => formatInteger(Math.round(ms / 60000));
+  const durationDetail = quality.estimated_ms || quality.unknown_plays
+    ? `${minutes(quality.recorded_ms)} recorded min · ${minutes(quality.estimated_ms)} estimated min` +
+      (quality.unknown_plays ? ` · ${formatInteger(quality.unknown_plays)} plays without duration` : "")
+    : "hours listened";
+  setText("metric-hours-detail", quality.estimated_ms ? "hours listened · includes provisional time" : "hours listened");
+  setText("duration-provenance", durationDetail);
+  const provenance = document.getElementById("duration-provenance");
+  if (provenance) provenance.hidden = !quality.estimated_ms && !quality.unknown_plays;
+  renderArchiveStatus(activeSummary.archive_status);
+  const hoursDetail = document.getElementById("metric-hours-detail");
+  const uncertainty = activeSummary.duration_uncertainty || {};
+  if (hoursDetail) {
+    const range = uncertainty.best_ms
+      ? `Estimated portion: ${minutes(uncertainty.lower_ms)}–${minutes(uncertainty.upper_ms)} min`
+      : "";
+    const gaps = uncertainty.unobserved_ms
+      ? `${minutes(uncertainty.unobserved_ms)} min without usable observations`
+      : "";
+    const uncertaintyNote = document.getElementById("listening-uncertainty");
+    if (uncertaintyNote) {
+      uncertaintyNote.textContent = [range, gaps].filter(Boolean).join(" · ");
+      uncertaintyNote.hidden = !uncertaintyNote.textContent;
+    }
+  }
+
+  const sync = activeSummary.spotify_sync || {};
+  const syncDetails = document.getElementById("spotify-sync-details");
+  if (syncDetails) {
+    syncDetails.hidden = !sync.heartbeat && !activeSummary.archive_status;
+    const status = sync.worker_health || "starting";
+    const time = (value) => value ? new Date(value).toLocaleString() : "pending";
+    const parts = [
+      status.replaceAll("_", " "),
+      `Recent plays synced ${time(sync.last_recent_success)}`,
+      `Playback sampled ${time(sync.last_playback_success)}`,
+      `${formatInteger(sync.gaps || 0)} observation gaps`,
+      `${formatInteger(sync.unresolved_matches || 0)} unresolved match candidates`,
+    ];
+    if (sync.playback_state === "authorization_required") parts.push("Playback access needs authorization");
+    if (sync.playback_state === "request_failed") parts.push("Playback request failed");
+    if (sync.rate_limited_until > Date.now()) parts.push(`Rate limited until ${time(sync.rate_limited_until)}`);
+    setText("spotify-sync-status", sync.heartbeat ? parts.join(" · ") : "");
+  }
   setText("metric-artists", formatInteger(totals.unique_artists || 0));
   setText("metric-tracks", formatInteger(totals.unique_tracks || 0));
   setText("metric-date-range", formatDateRangeValue(dateRange.start, dateRange.end));

@@ -1,5 +1,6 @@
 import sys
 import os
+from archive_refresh import record_archive_refresh
 from db import get_connection, init_db
 from importer import ImportFileError, import_file, load_history_file
 from queries import (
@@ -90,10 +91,14 @@ def main():
         conn = get_connection(username)
         init_db(conn)
         try:
+            coverages = []
             for json_file in json_files:
                 if os.path.isdir(path):
                     print(f"Importing {json_file}...")
-                import_file(conn, json_file)
+                stats = import_file(conn, json_file, update_archive=False)
+                if stats["covered_until_ms"] is not None:
+                    coverages.append(stats["covered_until_ms"])
+            record_archive_refresh(conn, max(coverages, default=None))
         finally:
             conn.close()
         return

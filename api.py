@@ -5,7 +5,7 @@ Exposes analytics endpoints, onboarding helpers, and import APIs.
 
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Literal
 from urllib.parse import urlsplit
 import json
 import logging
@@ -19,6 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from db import get_connection, init_db, list_users, _safe_username
+from archive_refresh import archive_status, postpone_archive_reminder, record_archive_refresh
 from auth import (
     user_count, create_first_user, verify_user, check_setup_token, CredentialError,
     make_session_token, verify_session_token, revoke_session, revoke_all_sessions,
@@ -26,6 +27,7 @@ from auth import (
 )
 from importer import ImportFileError, import_file_stats, is_valid_timestamp, load_history_file
 from integrity import count_invalid_timestamp_rows
+from playback import duration_breakdown, duration_uncertainty, get_status
 from request_limits import RequestBodyLimitMiddleware
 import throttle
 from query_data import (
@@ -592,10 +594,13 @@ def _import_archive_files(files: List[Path], mode: str, username: Optional[str] 
         "rejected_invalid": 0,
     }
     file_summaries: List[Dict[str, Any]] = []
+    coverages = []
 
     try:
         for file_path in files:
-            stats = import_file_stats(conn, str(file_path))
+            stats = import_file_stats(conn, str(file_path), update_archive=False)
+            if stats["covered_until_ms"] is not None:
+                coverages.append(stats["covered_until_ms"])
             totals["inserted"] += stats["inserted"]
             totals["duplicates"] += stats["duplicates"]
             totals["attempted"] += stats["attempted"]
@@ -612,7 +617,8 @@ def _import_archive_files(files: List[Path], mode: str, username: Optional[str] 
                 }
             )
 
-        totals["total_rows"] = _get_db_total_rows(conn)
+        record_archive_refresh(conn, max(coverages, default=None))
+        totals["total_rows"] = conn.execute("SELECT COUNT(*) FROM listening_plays").fetchone()[0]
         return {
             "user": username,
             "mode": mode,
@@ -1236,6 +1242,20 @@ def onboarding_import_archive_zip(
         _cleanup_staged_files(staged_files)
 
 
+class ArchiveReminderRequest(BaseModel):
+    action: Literal["snooze", "dismiss"]
+
+
+@app.post("/archive-reminder")
+def archive_reminder(payload: ArchiveReminderRequest, current_user: str = Depends(get_current_user)):
+    conn = get_connection(current_user)
+    try:
+        init_db(conn)
+        return _with_meta(postpone_archive_reminder(conn, payload.action))
+    finally:
+        conn.close()
+
+
 @app.get("/dashboard-summary")
 def dashboard_summary(current_user: str = Depends(get_current_user)) -> Dict[str, Any]:
     """Get comprehensive dashboard summary with aggregated stats."""
@@ -1286,6 +1306,10 @@ def dashboard_summary(current_user: str = Depends(get_current_user)) -> Dict[str
             # Rows whose timestamps cannot be placed in time are left untouched but are
             # excluded from time-based views; see `entrypoint.py repair-timestamps`.
             "data_quality": {"invalid_timestamp_rows": count_invalid_timestamp_rows(conn)},
+            "duration_quality": duration_breakdown(conn),
+            "duration_uncertainty": duration_uncertainty(conn),
+            "spotify_sync": get_status(conn),
+            "archive_status": archive_status(conn),
         }
         return _with_meta(payload)
     except Exception as e:
@@ -1342,6 +1366,10 @@ def dashboard_summary_filtered(current_user: str = Depends(get_current_user), st
                 "peak_hour": profile.get("peak_hour"),
             },
             "peaks": {"peak_month": peak_month, "peak_year": peak_year},
+            "duration_quality": duration_breakdown(conn, start, end),
+            "duration_uncertainty": duration_uncertainty(conn, start, end),
+            "spotify_sync": get_status(conn),
+            "archive_status": archive_status(conn),
             "trends": {"trend": "filtered_range", "segments": {}},
             "insights": insights[:5],
         }

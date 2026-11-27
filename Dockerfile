@@ -17,10 +17,10 @@ RUN pip install --no-compile --no-cache-dir --disable-pip-version-check --requir
     && python -m pip uninstall --yes pip \
     && rm -rf /usr/local/lib/python3.12/ensurepip
 
-COPY api.py auth.py backup.py db.py entrypoint.py importer.py integrity.py main.py queries.py query_data.py request_limits.py throttle.py ./
+COPY api.py archive_refresh.py auth.py backup.py db.py entrypoint.py importer.py integrity.py main.py playback.py playback_estimator.py queries.py query_data.py request_limits.py spotify_sync.py throttle.py ./
 COPY frontend/ ./frontend/
 RUN addgroup -g 10001 spoolify && adduser -D -H -u 10001 -G spoolify spoolify \
-    && install -d -m 0700 -o 10001 -g 10001 /app/data
+    && install -d -m 0700 -o 10001 -g 10001 /app/data /app/spotify-state
 USER 10001:10001
 
 VOLUME ["/app/data"]

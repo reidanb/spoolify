@@ -3,6 +3,10 @@ import hashlib
 import re
 from datetime import datetime
 
+from archive_refresh import record_archive_refresh
+
+from playback import API_SOURCE, SAMPLER_SOURCE, reconcile
+
 # Spotify exports timestamps as e.g. "2023-06-01T10:00:00Z". Offsets and fractional
 # seconds are accepted too; anything else cannot be placed in time by the analytics.
 _TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$")
@@ -74,14 +78,17 @@ def _entry_rejection(entry):
             value.encode("utf-8")
         except UnicodeEncodeError:
             return f"{field} contains invalid Unicode"
+    if entry.get("platform") in (API_SOURCE, SAMPLER_SOURCE):
+        return "platform is reserved for Spotify sidecar evidence"
     return None
 
 
-def import_file_stats(conn, path):
+def import_file_stats(conn, path, *, update_archive=True):
     """Import one Spotify JSON file and return insertion statistics."""
     data = load_history_file(path)
 
     to_insert = []
+    covered_until = None
     skipped_missing_track_uri = 0
     rejected_invalid = 0
     rejections = []
@@ -91,6 +98,9 @@ def import_file_stats(conn, path):
         else:
             track_uri = entry.get("spotify_track_uri")
             if not track_uri:
+                if entry.get("spotify_episode_uri") and is_valid_timestamp(entry.get("ts")):
+                    stamp = round(datetime.fromisoformat(entry["ts"].replace("Z", "+00:00")).timestamp() * 1000)
+                    covered_until = stamp if covered_until is None else max(covered_until, stamp)
                 skipped_missing_track_uri += 1
                 continue  # Ignore entries without spotify_track_uri (podcasts, audiobooks, video)
             reason = _entry_rejection(entry)
@@ -103,17 +113,22 @@ def import_file_stats(conn, path):
         # Data cleanup
         ms_played = entry.get("ms_played")
         try:
-            ms_played = int(ms_played) if ms_played is not None else 0
+            ms_played = int(ms_played) if ms_played is not None else None
         except (TypeError, ValueError, OverflowError):
-            ms_played = 0
-        if not 0 <= ms_played <= MAX_PLAY_DURATION_MS:
+            ms_played = None
+        if ms_played is not None and not 0 <= ms_played <= MAX_PLAY_DURATION_MS:
             rejected_invalid += 1
             if len(rejections) < MAX_REJECTION_SAMPLES:
                 rejections.append({"index": index, "reason": "ms_played is outside the supported range"})
             continue
 
-        skipped = entry.get("skipped", False)
-        skipped = 1 if skipped in (1, True, "1", "true", "True") else 0
+        skipped = entry.get("skipped")
+        if skipped in (1, True, "1", "true", "True"):
+            skipped = 1
+        elif skipped in (0, False, "0", "false", "False"):
+            skipped = 0
+        else:
+            skipped = None
         row = (
             entry.get("ts"),
             track_uri,
@@ -126,18 +141,27 @@ def import_file_stats(conn, path):
             generate_hash(entry)
         )
         to_insert.append(row)
+        stamp = round(datetime.fromisoformat(entry["ts"].replace("Z", "+00:00")).timestamp() * 1000)
+        covered_until = stamp if covered_until is None else max(covered_until, stamp)
 
     total_attempted = len(to_insert)
     with conn:
         cur = conn.cursor()
-        changes_before = conn.total_changes
-        cur.executemany("""
+
+        result = cur.executemany("""
             INSERT OR IGNORE INTO plays
             (ts, track_uri, track_name, artist_name, album_name, ms_played, platform, skipped, hash)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, to_insert)
-        total_after = cur.execute("SELECT COUNT(*) FROM plays").fetchone()[0]
-        inserted = conn.total_changes - changes_before
+        inserted = result.rowcount
+        if inserted and conn.execute("""
+            SELECT 1 FROM playback_sessions UNION ALL SELECT 1 FROM plays
+            WHERE platform = 'spotify-api' LIMIT 1
+        """).fetchone():
+            reconcile(conn)
+        if update_archive:
+            record_archive_refresh(conn, covered_until)
+        total_after = cur.execute("SELECT COUNT(*) FROM listening_plays").fetchone()[0]
     duplicates = total_attempted - inserted
     return {
         "inserted": inserted,
@@ -147,10 +171,11 @@ def import_file_stats(conn, path):
         "skipped_missing_track_uri": skipped_missing_track_uri,
         "rejected_invalid": rejected_invalid,
         "rejections": rejections,
+        "covered_until_ms": covered_until,
     }
 
-def import_file(conn, path):
-    stats = import_file_stats(conn, path)
+def import_file(conn, path, *, update_archive=True):
+    stats = import_file_stats(conn, path, update_archive=update_archive)
     print(f"Inserted: {stats['inserted']}")
     print(f"Duplicates skipped: {stats['duplicates']}")
     if stats["rejected_invalid"]:
@@ -158,3 +183,5 @@ def import_file(conn, path):
         for sample in stats["rejections"]:
             print(f"  entry {sample['index']}: {sample['reason']}")
     print(f"Total rows in database: {stats['total_rows']}")
+
+    return stats

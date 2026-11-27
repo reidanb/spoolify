@@ -108,3 +108,14 @@ class TestImportFileStats:
         finally:
             os.unlink(path)
             conn.close()
+
+
+
+def test_archive_cannot_claim_sidecar_provenance(tmp_path):
+    path = tmp_path / "history.json"
+    _write_json(path, [{**ENTRY, "platform": source} for source in ("spotify-api", "spotify-playback")])
+    with _make_db() as conn:
+        stats = import_file_stats(conn, path)
+        assert stats["inserted"] == 0
+        assert stats["rejected_invalid"] == 2
+        assert stats["covered_until_ms"] is None

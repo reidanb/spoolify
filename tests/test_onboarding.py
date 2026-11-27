@@ -150,17 +150,18 @@ class TestRestartSafeIngestion:
         real_import = api.import_file_stats
         calls = {"n": 0}
 
-        def fail_on_second_file(conn, path):
+        def fail_on_second_file(conn, path, **options):
             calls["n"] += 1
             if calls["n"] == 2:
                 raise OSError("simulated crash mid-import")
-            return real_import(conn, path)
+            return real_import(conn, path, **options)
 
         monkeypatch.setattr(api, "import_file_stats", fail_on_second_file)
         failed = import_zip(alice, sample_history())
         assert failed.status_code == 500
         assert failed.json() == {"detail": "Import failed"}
         assert _total_plays(alice) == 4  # the 2023 file's importable rows only
+        assert alice.get("/dashboard-summary").json()["data"]["archive_status"]["last_import_ms"] is None
         assert _staged_leftovers(isolated_env) == []
 
         monkeypatch.setattr(api, "import_file_stats", real_import)
