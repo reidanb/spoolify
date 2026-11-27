@@ -815,7 +815,7 @@ function baseChartOptions({ xTickLimit, xTickCallback, yTitle } = {}) {
           color: "#4b5563",
           font: { size: 13 },
           maxTicksLimit: xTickLimit,
-          callback: xTickCallback,
+          ...(xTickCallback ? { callback: xTickCallback } : {}),
         },
         grid: { display: false },
       },
