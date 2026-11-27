@@ -46,6 +46,36 @@
       width: 100%;
       margin-top: 0.5rem;
     }
+    .auth-sso {
+      display: flex;
+      min-height: 54px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.75rem 1.05rem;
+      border: 1px solid #9a380d;
+      border-radius: 12px;
+      background: linear-gradient(120deg, #a13a10, #be4a15);
+      box-shadow: 0 4px 12px #8e35042e;
+      color: #fff;
+      font-weight: 700;
+      text-decoration: none;
+      transition: background 160ms, box-shadow 160ms;
+    }
+    .auth-sso:hover {
+      background: linear-gradient(120deg, #8c300b, #a84112);
+      box-shadow: 0 5px 16px #8e350447;
+      color: #fff;
+      text-decoration: none;
+    }
+    .auth-sso:focus-visible {
+      outline: 2px solid var(--ink);
+      outline-offset: 4px;
+    }
+    .auth-sso-arrow {
+      font-size: 1.2rem;
+      line-height: 1;
+    }
     .auth-error {
       color: #dc2626;
       font-size: 0.85rem;
@@ -63,6 +93,7 @@
       <h1>Sign in to Spoolify</h1>
       <p class="subtitle">Your listening history, locally.</p>
 
+      <!-- Password form start -->
       <form id="login-form" autocomplete="on">
         <div class="auth-field">
           <label for="username">Username</label>
@@ -75,7 +106,7 @@
         <p class="auth-error" id="login-error"></p>
         <button type="submit" class="auth-btn" id="login-btn">Sign in</button>
       </form>
-      <!-- Authentik sign-in -->
+      <!-- Password form end -->
     </div>
   </div>
 

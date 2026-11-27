@@ -178,9 +178,9 @@ Use the provider-issued subject value, which depends on the configured subject m
 Provision local accounts through the existing setup or account creation flow first.
 Each linked account retains its imports and listening history.
 
-Restart Spoolify and select **Sign in with Authentik** on the login page.
-Password sign-in is also available. Spoolify's sign-out buttons revoke its
-local sessions. The Authentik browser session has its own sign-out.
+Restart Spoolify and select **Sign in with Beachill** on the login page.
+The page shows the password form when Authentik is disabled. Existing API clients
+can still use `POST /auth/login`. Spoolify's sign-out buttons revoke its local sessions. The Authentik browser session has its own sign-out.
 
 ### Frontend Routes
 

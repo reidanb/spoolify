@@ -27,7 +27,11 @@ def browser(app, monkeypatch):
 
 @pytest.mark.parametrize("failure", [None, "state", "nonce", "subject", "audience", "issuer", "signature", "expired"])
 def test_authentik_sign_in(browser, monkeypatch, failure):
-    assert "Sign in with Authentik" in browser.get("/login").text
+    page = browser.get("/login").text
+    assert "Sign in with Beachill" in page
+    assert 'href="/auth/authentik"' in page
+    assert 'name="username"' not in page
+    assert 'name="password"' not in page
     redirect = browser.get("/auth/authentik")
     assert redirect.status_code == 303
     url = urlsplit(redirect.headers["location"])
@@ -93,6 +97,9 @@ def test_authentik_sign_in(browser, monkeypatch, failure):
 
 def test_authentik_is_opt_in(client):
     assert auth.create_user("alice", DEFAULT_PASSWORD)
-    assert "Sign in with Authentik" not in client.get("/login").text
+    page = client.get("/login").text
+    assert "Sign in with Beachill" not in page
+    assert 'name="username"' in page
+    assert 'name="password"' in page
     assert client.get("/auth/authentik").status_code == 404
     assert client.get(authentik.CALLBACK_PATH).status_code == 404

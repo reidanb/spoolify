@@ -2,7 +2,7 @@ const form = document.getElementById("login-form");
 const errorEl = document.getElementById("login-error");
 const btn = document.getElementById("login-btn");
 
-form.addEventListener("submit", async (e) => {
+form?.addEventListener("submit", async (e) => {
   e.preventDefault();
   errorEl.style.display = "none";
   btn.disabled = true;

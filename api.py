@@ -899,10 +899,14 @@ def login_page(user: Optional[str] = Depends(session_user)):
     if not authentik.config():
         return FileResponse(page)
     html = page.read_text(encoding="utf-8")
-    return HTMLResponse(html.replace(
-        "<!-- Authentik sign-in -->",
-        '<p><a href="/auth/authentik">Sign in with Authentik</a></p>',
-    ))
+    before, _, form_and_after = html.partition("<!-- Password form start -->")
+    _, _, after = form_and_after.partition("<!-- Password form end -->")
+    return HTMLResponse(
+        before
+        + '<a class="auth-sso" href="/auth/authentik">'
+        '<span>Sign in with Beachill</span><span class="auth-sso-arrow" aria-hidden="true">&#8594;</span></a>'
+        + after
+    )
 
 
 @app.get("/auth/authentik", include_in_schema=False)
