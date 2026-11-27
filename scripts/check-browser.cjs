@@ -37,6 +37,18 @@ const assert = require("node:assert/strict");
       }
       await page.goto(url + "/dashboard");
       await page.waitForFunction(() => document.querySelector("#metric-plays")?.textContent.trim() === "6");
+      const archiveDetails = page.locator("#spotify-sync-details");
+      await archiveDetails.locator("summary").click();
+      await page.locator("#archive-coverage").waitFor({ state: "visible" });
+      assert.match(await page.locator("#archive-coverage").textContent(), /Archive covers through/);
+      const reminder = page.locator("#archive-reminder");
+      if (width === 1440) {
+        await reminder.getByRole("button", { name: "Snooze 30 days" }).click();
+        await reminder.waitFor({ state: "hidden" });
+        assert.match(await page.getByRole("status").filter({ hasText: "Archive reminder" }).textContent(), /snoozed for 30 days/);
+      } else {
+        await reminder.waitFor({ state: "hidden" });
+      }
       for (const name of ["trends", "artists", "tracks", "time", "wrapped", "overview"]) {
         await page.locator('[data-tab="' + name + '"]').click();
         await page.locator("#" + name + "-tab").waitFor();

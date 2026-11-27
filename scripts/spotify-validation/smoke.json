@@ -1,0 +1,7 @@
+[
+  {"name":"baseline","seconds":17,"expected":"Uninterrupted playing","steps":[]},
+  {"name":"pause-resume","seconds":20,"expected":"Approximately eight seconds paused after confirmed pause","steps":[{"at":2,"action":"pause"},{"at":10,"action":"play"}]},
+  {"name":"forward-backward-seeks","seconds":22,"expected":"Seeks must not be counted as listening time","steps":[{"at":2,"action":"seek","value":40},{"at":9,"action":"seek","value":10},{"at":15,"action":"seek","value":25}]},
+  {"name":"short-skips","seconds":26,"expected":"Distinct track transitions after short listens","steps":[{"at":2,"action":"next"},{"at":4,"action":"next"},{"at":9,"action":"next"},{"at":19,"action":"next"}]},
+  {"name":"sidecar-restart","seconds":25,"expected":"Continuous native playback across an isolated worker restart","steps":[{"at":4,"action":"sidecar_restart"}]}
+]

@@ -1,0 +1,7 @@
+[
+  {"name":"warm-up","seconds":35,"expected":"Ensure the isolated API worker observes active playback.","steps":[{"at":0,"action":"play"}]},
+  {"name":"complete-track","seconds":420,"until_transition":true,"expected":"Seek to the beginning and observe a complete playback followed by a natural transition.","steps":[{"at":0,"action":"seek","value":0}]},
+  {"name":"timed-skips-2-5-10-15-30","seconds":69,"expected":"After a boundary skip, issue skips after 2, 5, 10, 15 and 30 seconds.","steps":[{"at":1,"action":"next"},{"at":3,"action":"next"},{"at":8,"action":"next"},{"at":18,"action":"next"},{"at":33,"action":"next"},{"at":63,"action":"next"}]},
+  {"name":"extended-pause","seconds":58,"expected":"Pause for 40 seconds, then resume.","steps":[{"at":2,"action":"pause"},{"at":42,"action":"play"}]},
+  {"name":"repeat-track","seconds":40,"expected":"Enable Track repeat, seek near end, and observe a reset on the same track.","steps":[{"at":1,"action":"repeat","value":1},{"at":2,"action":"seek-near-end","value":8}]}
+]

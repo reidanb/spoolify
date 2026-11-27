@@ -1,0 +1,7 @@
+[
+  {"name":"holdout-warm-up","seconds":26,"expected":"Select a different track and allow streaming state to settle.","steps":[{"at":0,"action":"next"},{"at":2,"action":"play"}]},
+  {"name":"natural-track","seconds":420,"until_transition":true,"expected":"Seek to zero, ensure playback, and observe its natural next track.","steps":[{"at":0,"action":"seek","value":0},{"at":1,"action":"play"}]},
+  {"name":"normal-mixed","seconds":330,"expected":"Mostly passive listening with a few ordinary controls.","steps":[{"at":80,"action":"next"},{"at":160,"action":"pause"},{"at":175,"action":"play"},{"at":247,"action":"next"}]},
+  {"name":"holdout-skips-resume","seconds":52,"expected":"Use differently spaced skips and a longer pause before resuming.","steps":[{"at":2,"action":"next"},{"at":6,"action":"next"},{"at":17,"action":"next"},{"at":20,"action":"pause"},{"at":34,"action":"play"},{"at":43,"action":"seek","value":19}]},
+  {"name":"holdout-repeat","seconds":40,"expected":"Repeat the selected track and watch its native timeline restart.","steps":[{"at":1,"action":"repeat","value":1},{"at":2,"action":"seek-near-end","value":7}]}
+]

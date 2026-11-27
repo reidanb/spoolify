@@ -1,0 +1,6 @@
+[
+ {"name":"active-reference","seconds":22,"expected":"Start playback if paused, then leave the player alone.","steps":[{"at":0,"action":"play"}]},
+ {"name":"predicted-track-transition","seconds":23,"expected":"Seek near track end and observe the next transition without skipping.","steps":[{"at":1,"action":"seek-near-end","value":9}]},
+ {"name":"rapid-skips-and-short-pauses","seconds":27,"expected":"Confirm distinct tracks and pauses using native state.","steps":[{"at":2,"action":"next"},{"at":3,"action":"next"},{"at":5,"action":"next"},{"at":10,"action":"pause"},{"at":11,"action":"play"},{"at":13,"action":"pause"},{"at":14,"action":"play"}]},
+ {"name":"isolated-network-outage","seconds":67,"expected":"Native playback continues during candidate Web API outage and resumes estimation after recovery.","steps":[{"at":2,"action":"sidecar_disconnect"},{"at":20,"action":"sidecar_reconnect"}]}
+]

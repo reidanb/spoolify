@@ -1,0 +1,70 @@
+{
+  "observations": [
+    {
+      "observed_ms": 1767225600000,
+      "state": "playing",
+      "interval_ms": 15000,
+      "device_id": "test-device",
+      "track_uri": "spotify:track:example",
+      "track_name": "Example track",
+      "artist_name": "Example artist",
+      "album_name": "Example album",
+      "progress_ms": 0,
+      "changed_ms": 1767225600000,
+      "track_length_ms": 40000
+    },
+    {
+      "observed_ms": 1767225615000,
+      "state": "playing",
+      "interval_ms": 15000,
+      "device_id": "test-device",
+      "track_uri": "spotify:track:example",
+      "track_name": "Example track",
+      "artist_name": "Example artist",
+      "album_name": "Example album",
+      "progress_ms": 15000,
+      "changed_ms": 1767225600000,
+      "track_length_ms": 40000
+    },
+    {
+      "observed_ms": 1767225630000,
+      "state": "playing",
+      "interval_ms": 15000,
+      "device_id": "test-device",
+      "track_uri": "spotify:track:example",
+      "track_name": "Example track",
+      "artist_name": "Example artist",
+      "album_name": "Example album",
+      "progress_ms": 30000,
+      "changed_ms": 1767225600000,
+      "track_length_ms": 40000
+    }
+  ],
+  "sessions": [
+    {
+      "id": 1767225600000,
+      "end_ms": 1767225630000
+    }
+  ],
+  "recent": [],
+  "canonical": [],
+  "links": [],
+  "candidates": [],
+  "requests": [
+    {
+      "endpoint": "player",
+      "status": 200,
+      "utc_ms": 1767225600000
+    },
+    {
+      "endpoint": "player",
+      "status": 200,
+      "utc_ms": 1767225615000
+    },
+    {
+      "endpoint": "player",
+      "status": 200,
+      "utc_ms": 1767225630000
+    }
+  ]
+}

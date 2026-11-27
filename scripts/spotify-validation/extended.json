@@ -1,0 +1,10 @@
+[
+  {"name":"complete-track-and-natural-transition","seconds":380,"expected":"Track begins near zero and naturally transitions. Treat this scenario as inconclusive if seek fails or no transition occurs.","steps":[{"at":0,"action":"seek","value":0},{"at":1,"action":"play"}]},
+  {"name":"timed-skips-2-5-10-15-30","seconds":69,"expected":"After a boundary skip, request successive skips after 2, 5, 10, 15 and 30 seconds.","steps":[{"at":1,"action":"next"},{"at":3,"action":"next"},{"at":8,"action":"next"},{"at":18,"action":"next"},{"at":33,"action":"next"},{"at":63,"action":"next"}]},
+  {"name":"rapid-skips","seconds":12,"expected":"Multiple track transitions may fall between API polls.","steps":[{"at":2,"action":"next"},{"at":3,"action":"next"},{"at":4,"action":"next"},{"at":5,"action":"next"}]},
+  {"name":"extended-pause","seconds":72,"expected":"No listening while paused, followed by recovery.","steps":[{"at":2,"action":"pause"},{"at":62,"action":"play"}]},
+  {"name":"short-pauses-between-polls","seconds":18,"expected":"Short pauses may be invisible to the API sampler.","steps":[{"at":1,"action":"pause"},{"at":2,"action":"play"},{"at":4,"action":"pause"},{"at":5,"action":"play"},{"at":7,"action":"pause"},{"at":8,"action":"play"}]},
+  {"name":"repeat-and-natural-transition","seconds":70,"expected":"Seek close to track end after choosing a known safe position for the selected track. A repeat should reset the timeline without changing the track identity.","steps":[{"at":1,"action":"repeat","value":1},{"at":2,"action":"seek-near-end","value":10}]},
+  {"name":"disconnect-and-recover","seconds":78,"expected":"Worker has no network during this interval. Windows evidence continues.","steps":[{"at":2,"action":"sidecar_disconnect"},{"at":22,"action":"sidecar_reconnect"}]},
+  {"name":"recently-played-reconciliation","seconds":35,"expected":"Track transitions give Recently Played events to reconcile when its next scheduled poll runs.","steps":[{"at":2,"action":"next"},{"at":17,"action":"next"}]}
+]
