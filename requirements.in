@@ -12,6 +12,8 @@ pydantic
 python-dotenv
 bcrypt
 itsdangerous
+httpx
+PyJWT[crypto]
 
 # IANA time zone data for zoneinfo (SPOOLIFY_TIMEZONE); not every platform or
 # slim image ships system zone data.

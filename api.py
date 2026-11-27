@@ -15,15 +15,17 @@ import tempfile
 import zipfile
 
 from fastapi import FastAPI, Query, HTTPException, UploadFile, File, Form, Cookie, Depends, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+
+import authentik
 from db import get_connection, init_db, list_users, _safe_username
 from archive_refresh import archive_status, postpone_archive_reminder, record_archive_refresh
 from auth import (
     user_count, create_first_user, verify_user, check_setup_token, CredentialError,
     make_session_token, verify_session_token, revoke_session, revoke_all_sessions,
-    SESSION_COOKIE, SESSION_MAX_AGE,
+    SESSION_COOKIE, SESSION_MAX_AGE, user_exists,
 )
 from importer import ImportFileError, import_file_stats, is_valid_timestamp, load_history_file
 from integrity import count_invalid_timestamp_rows
@@ -143,14 +145,14 @@ def _cookie_secure() -> bool:
     return os.environ.get("SPOOLIFY_COOKIE_SECURE", "").strip().lower() in {"1", "true", "yes"}
 
 
-def _set_session_cookie(response, username: str) -> None:
+def _set_session_cookie(response, username: str, *, secure: bool = False) -> None:
     response.set_cookie(
         SESSION_COOKIE,
         make_session_token(username),
         max_age=SESSION_MAX_AGE,
         httponly=True,
         samesite="lax",
-        secure=_cookie_secure(),
+        secure=secure or _cookie_secure(),
     )
 
 
@@ -894,7 +896,59 @@ def login_page(user: Optional[str] = Depends(session_user)):
     page = FRONTEND_DIR / "login.html"
     if not page.exists():
         raise HTTPException(status_code=500, detail="Login page missing")
-    return FileResponse(page)
+    if not authentik.config():
+        return FileResponse(page)
+    html = page.read_text(encoding="utf-8")
+    return HTMLResponse(html.replace(
+        "<!-- Authentik sign-in -->",
+        '<p><a href="/auth/authentik">Sign in with Authentik</a></p>',
+    ))
+
+
+@app.get("/auth/authentik", include_in_schema=False)
+def authentik_start(user: Optional[str] = Depends(session_user)):
+    settings = authentik.config()
+    if settings is None:
+        raise HTTPException(status_code=404)
+    if user:
+        return RedirectResponse("/", status_code=303)
+    location, flow = authentik.begin(settings)
+    response = RedirectResponse(location, status_code=303)
+    response.set_cookie(
+        authentik.FLOW_COOKIE, flow, max_age=authentik.FLOW_MAX_AGE, path=authentik.CALLBACK_PATH,
+        secure=True, httponly=True, samesite="lax",
+    )
+    return response
+
+
+@app.get(authentik.CALLBACK_PATH, include_in_schema=False)
+def authentik_callback(request: Request, user: Optional[str] = Depends(session_user)):
+    settings = authentik.config()
+    if settings is None:
+        raise HTTPException(status_code=404)
+    response = RedirectResponse("/", status_code=303)
+    if not user:
+        try:
+            if "error" in request.query_params:
+                raise authentik.SignInError
+            username = authentik.complete(
+                settings, request.cookies.get(authentik.FLOW_COOKIE, ""),
+                request.query_params.get("state", ""), request.query_params.get("code", ""),
+            )
+            if not user_exists(username):
+                raise authentik.SignInError
+        except authentik.SIGN_IN_ERRORS:
+            response = HTMLResponse(
+                '<p>Authentik sign-in failed or this account is not linked to Spoolify.</p>'
+                '<p><a href="/login">Return to sign in</a></p>',
+                status_code=400,
+            )
+        else:
+            _set_session_cookie(response, username, secure=True)
+    response.delete_cookie(
+        authentik.FLOW_COOKIE, path=authentik.CALLBACK_PATH, secure=True, httponly=True, samesite="lax",
+    )
+    return response
 
 
 @app.get("/setup", include_in_schema=False)

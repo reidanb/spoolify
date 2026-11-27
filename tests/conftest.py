@@ -33,6 +33,7 @@ os.environ.update({
     "SPOOLIFY_USER": "",
     "SPOOLIFY_LOG_FILE": "",
     "SPOOLIFY_API_DOCS": "",
+    "SPOOLIFY_AUTHENTIK_CLIENT_ID": "",
 })
 
 import auth  # noqa: E402

@@ -19,6 +19,8 @@ PUBLIC_ROUTES = {
     ("GET", "/setup"),
     ("POST", "/auth/setup"),
     ("POST", "/auth/login"),
+    ("GET", "/auth/authentik"),
+    ("GET", "/auth/authentik/callback"),
     ("POST", "/auth/logout"),
 }
 # HTML pages redirect unauthenticated visitors to /login instead of returning 401.

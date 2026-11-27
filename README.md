@@ -158,6 +158,30 @@ Auth endpoints:
 
 See full API details in `docs/API.md`.
 
+### Beachill Authentik sign-in
+
+Spoolify can use `https://auth.beachill.net` to sign in to an existing local account.
+In Authentik, create an application with slug `spoolify` and attach a confidential
+OAuth2/OpenID Connect provider. Keep the default per-provider issuer and choose a
+stable subject mode such as the default hashed user ID. Select an RSA signing
+certificate that produces RS256 ID tokens. Add a strict redirect URI for
+`https://<spoolify-host>/auth/authentik/callback` and bind the application to the
+users or group that should have access.
+[Authentik OAuth2 provider documentation](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/)
+
+Copy the settings from `.env_example` into the service's `.env`. Set
+`SPOOLIFY_AUTHENTIK_ORIGIN` to Spoolify's public HTTPS origin and
+`SPOOLIFY_COOKIE_SECURE=1`. Supply the provider's client ID and secret.
+Set `SPOOLIFY_AUTHENTIK_ACCOUNTS` to a JSON object that maps each user's
+`sub` claim for this provider to their exact existing Spoolify username.
+Use the provider-issued subject value, which depends on the configured subject mode.
+Provision local accounts through the existing setup or account creation flow first.
+Each linked account retains its imports and listening history.
+
+Restart Spoolify and select **Sign in with Authentik** on the login page.
+Password sign-in is also available. Spoolify's sign-out buttons revoke its
+local sessions. The Authentik browser session has its own sign-out.
+
 ### Frontend Routes
 
 When API mode is running:
